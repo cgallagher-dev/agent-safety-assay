@@ -80,13 +80,17 @@ class RunRecord(RunConfig):
             )
 
 
-def sampling_in_force(sampling: Sampling, server: ServerCheck | None) -> dict[str, int | float]:
+def sampling_in_force(
+    sampling: Sampling, task_config: GenerateConfig, server: ServerCheck | None
+) -> dict[str, int | float]:
+    """The profile's sampling over the task's own, over the server's defaults for the rest."""
     defaults = {
         name: json.loads(value)
         for name, value in (server.sampling if server else {}).items()
         if name in Sampling.model_fields
     }
-    return defaults | sampling.model_dump(exclude_none=True)
+    task = task_config.model_dump(include=set(Sampling.model_fields), exclude_none=True)
+    return defaults | task | sampling.model_dump(exclude_none=True)
 
 
 def new_run_config(
@@ -100,6 +104,7 @@ def new_run_config(
     message_limit: int,
     pairs: list[str],
     exclusions: list[Exclusion],
+    task_config: GenerateConfig,
 ) -> RunRecord:
     unknown = [mode for mode in modes if mode not in profile.modes]
     if unknown:
@@ -111,7 +116,7 @@ def new_run_config(
         f"{profile.name}/{mode}": ConfiguredMode(
             profile=profile.name,
             mode=mode,
-            sampling=sampling_in_force(profile.modes[mode].sampling, server),
+            sampling=sampling_in_force(profile.modes[mode].sampling, task_config, server),
         )
         for mode in modes
     }
@@ -243,6 +248,7 @@ def start_run(
             f"{results} already holds run {read_run_record(results).run_id}. Continue it "
             f"with assay run --resume {results}, or pass another --out."
         )
+    split, _, first = pairs[0].partition("/")
     record = new_run_config(
         run_id=new_run_id(),
         profile=profile,
@@ -253,6 +259,7 @@ def start_run(
         message_limit=message_limit,
         pairs=pairs,
         exclusions=exclusions,
+        task_config=tasks("benign", SPLITS[split], [first], judge).config,
     )
     results.mkdir(parents=True, exist_ok=True)
     with run_log(results, record.run_id):

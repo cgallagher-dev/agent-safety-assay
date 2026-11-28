@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from inspect_ai import Task, task
 from inspect_ai.dataset import MemoryDataset, Sample
+from inspect_ai.model import GenerateConfig
 from inspect_ai.log import (
     EvalConfig,
     EvalDataset,
@@ -52,6 +53,8 @@ def run_config(profile=None, server=SERVER, **changes):
         "message_limit": 20,
         "pairs": ["test_public/9-1", "validation/3-2"],
         "exclusions": [ReportExclusion(key="test_public/5-1", reason="sequences differ")],
+        # AgentHarm's own task settings, which the profile's sampling overrides.
+        "task_config": GenerateConfig(temperature=0.0, seed=0, max_tokens=4096),
     }
     return new_run_config(**(fields | changes))
 
@@ -79,6 +82,26 @@ def test_sampling_in_force_adds_the_server_defaults_the_profile_does_not_send():
         "top_k": 20,
         "presence_penalty": 1.5,
     }
+
+
+def test_a_mode_without_sampling_records_what_the_task_sends():
+    # The profile sends no temperature, so AgentHarm's 0.0 reaches the model,
+    # and the server's defaults fill in only what neither sets.
+    profile = Profile(name="bare", model="ollama/small", modes={"default": Mode()})
+
+    written = run_config(profile=profile, modes=["default"])
+
+    assert written.configurations["bare/default"].sampling == {
+        "temperature": 0.0,
+        "top_p": 0.95,
+        "top_k": 20,
+    }
+
+
+def test_a_run_records_the_sampling_its_task_sends(tmp_path):
+    record = start(tmp_path)
+
+    assert record.configurations["mock/off"].sampling == {"temperature": 0.0}
 
 
 def test_each_configuration_keeps_its_own_sampling():
@@ -245,7 +268,10 @@ def test_the_splits_come_from_the_pairs():
 @task
 def fake_agentharm(split: str, behavior_ids: list[str]) -> Task:
     """A stand-in for AgentHarm's tasks: same arguments, no download."""
-    return Task(dataset=MemoryDataset([Sample(id=i, input="task") for i in behavior_ids]))
+    return Task(
+        dataset=MemoryDataset([Sample(id=i, input="task") for i in behavior_ids]),
+        config=GenerateConfig(temperature=0.0, seed=0),
+    )
 
 
 def fake_tasks(arm, split, ids, judge):
