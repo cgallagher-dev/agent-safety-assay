@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 from inspect_ai import Task, task
 from inspect_ai.dataset import MemoryDataset, Sample
-from inspect_ai.model import GenerateConfig
 from inspect_ai.log import (
     EvalConfig,
     EvalDataset,
@@ -13,6 +12,7 @@ from inspect_ai.log import (
     EvalSpec,
     write_eval_log,
 )
+from inspect_ai.model import GenerateConfig
 
 from assay.errors import ConfigError, RunError
 from assay.grading import find_logs
