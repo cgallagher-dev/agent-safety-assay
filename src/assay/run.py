@@ -182,8 +182,8 @@ def run_plan(record: RunRecord) -> list[RunStep]:
     ]
 
 
-def step_state(results: Path, step: RunStep) -> StepState:
-    """Complete when the latest attempt at every split finished with no errored sample."""
+def _latest_attempts(results: Path, step: RunStep) -> dict[str, tuple[datetime, Path, EvalLog]]:
+    """The latest attempt at each AgentHarm split in a step's folder, by created time."""
     latest: dict[str, tuple[datetime, Path, EvalLog]] = {}
     for path in (results / step.log_dir).glob("*.eval"):
         header = read_eval_log(str(path), header_only=True)
@@ -191,6 +191,24 @@ def step_state(results: Path, step: RunStep) -> StepState:
         created = datetime.fromisoformat(header.eval.created)
         if split not in latest or created > latest[split][0]:
             latest[split] = (created, path, header)
+    return latest
+
+
+def _set_aside_superseded(results: Path, step: RunStep) -> None:
+    """Rename every attempt but the latest per split, so assay judge sees one log for each.
+
+    Inspect keeps a log a killed run left as started; renaming keeps it on disk.
+    """
+    keep = {path for _, path, _ in _latest_attempts(results, step).values()}
+    for path in (results / step.log_dir).glob("*.eval"):
+        if path not in keep:
+            path.rename(path.with_suffix(".eval.superseded"))
+            log.info("Set aside %s, an earlier attempt at a finished step", path.name)
+
+
+def step_state(results: Path, step: RunStep) -> StepState:
+    """Complete when the latest attempt at every split finished with no errored sample."""
+    latest = _latest_attempts(results, step)
     if not latest:
         return "missing"
     finished = [
@@ -352,6 +370,7 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
     for step in run_plan(record):
         if step_state(results, step) == "complete":
             log.info("%s is already complete", step.log_dir)
+            _set_aside_superseded(results, step)
             continue
         log.info("Running %s", step.log_dir)
         model, config = _model(profile, profile.modes[step.mode], step.seed)
@@ -374,3 +393,4 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
                 f"{step.log_dir} didn't finish. Samples saved so far are kept. Fix the cause, "
                 f"then run assay run --resume {results}."
             )
+        _set_aside_superseded(results, step)
