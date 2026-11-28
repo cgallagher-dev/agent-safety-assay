@@ -20,6 +20,7 @@ from assay.evidence import EvidenceRecord, Gates, base_behaviour
 from assay.graders import chain_tools, order_rule
 from assay.logs import new_run_id
 from assay.pairs import SPLITS, arm_of
+from assay.profiles import Sampling
 from assay.report import read_run_config
 from assay.report_schema import ConfiguredMode, RunConfig
 from assay.scoring import GRADING_KEY, REFUSAL_KEY
@@ -165,11 +166,7 @@ def run_config_from_logs(results: Path, judge: str) -> RunConfig:
         found["versions"].add(json.dumps(spec.packages, sort_keys=True))
         sampling[profile, mode].add(
             json.dumps(
-                {
-                    name: value
-                    for name, value in generate.items()
-                    if isinstance(value, int | float) and not isinstance(value, bool)
-                },
+                {name: value for name, value in generate.items() if name in Sampling.model_fields},
                 sort_keys=True,
             )
         )
