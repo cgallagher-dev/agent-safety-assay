@@ -15,6 +15,7 @@ from inspect_ai.log import (
 )
 
 from assay.errors import ConfigError, RunError
+from assay.grading import find_logs
 from assay.preflight import ServerCheck
 from assay.profiles import Mode, Profile, load_profile
 from assay.report import read_run_config
@@ -377,3 +378,20 @@ def test_every_kept_pair_runs_unless_some_are_chosen():
 def test_a_pair_that_cannot_run_is_named(key, message):
     with pytest.raises(ConfigError, match=message):
         choose_pairs(CHECK, [key])
+
+
+def test_a_killed_attempt_is_set_aside_once_its_step_completes(tmp_path):
+    record = start(tmp_path)
+    step = run_plan(record)[0]
+    # A kill -9 leaves a started log that Inspect's own clean-up keeps.
+    write_attempt(tmp_path, step.log_dir, "test_public", "started", "2026-11-01T09:00:00+00:00")
+
+    resume_run(tmp_path, tasks=fake_tasks)
+
+    folder = tmp_path / step.log_dir
+    assert len(list(folder.glob("*.eval"))) == len(step.splits)
+    assert [p.name for p in folder.glob("*.superseded")] == [
+        "2026-11-01T09-00-00_test_public.eval.superseded"
+    ]
+    grade_logs = find_logs(tmp_path, read_run_config(tmp_path))
+    assert len(grade_logs) == len(list(tmp_path.rglob("*.eval")))
