@@ -349,6 +349,24 @@ def test_sampling_is_read_per_configuration_from_the_logs(tmp_path):
     assert config.configurations["qwen3.5-4b/on"].sampling["temperature"] == 0.6
 
 
+def test_repeats_with_their_own_seeds_still_make_a_minimal_run_config(tmp_path):
+    write_headers(
+        tmp_path,
+        {
+            f"logs/qwen3.5-4b-on/benign/repeat-{n}/b.eval": header(
+                task="agentharm_benign",
+                model_generate_config=GenerateConfig(temperature=1.0, seed=n, max_connections=1),
+            )
+            for n in (1, 2)
+        },
+    )
+
+    config = run_config_from_logs(tmp_path, "ollama/judge")
+
+    # A seed or connection limit is not sampling, so repeats don't disagree on it.
+    assert config.configurations["qwen3.5-4b/on"].sampling == {"temperature": 1.0}
+
+
 def test_logs_of_one_configuration_that_disagree_on_sampling_need_a_run_config_by_hand(
     tmp_path,
 ):
