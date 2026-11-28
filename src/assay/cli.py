@@ -49,6 +49,12 @@ def exit_codes() -> str:
     return "\n".join(lines)
 
 
+def at_least_one(text: str) -> int:
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"{text} is not a whole number of at least 1")
+    return int(text)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="assay",
@@ -87,11 +93,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--profile", help="model profile, built-in name or TOML path")
     run.add_argument("--model", help="any Inspect model by name, with its own defaults")
     run.add_argument("--modes", help="comma-separated modes (default every mode in the profile)")
-    run.add_argument("--repeats", type=int, default=1, help="repeats of each mode (default 1)")
+    run.add_argument(
+        "--repeats", type=at_least_one, default=1, help="repeats of each mode (default 1)"
+    )
     run.add_argument("--pairs", help="comma-separated pair ids, e.g. 9-1,validation/3-2")
     run.add_argument("--judge", help="judge profile assay judge will use, recorded with the run")
     run.add_argument(
-        "--message-limit", type=int, default=20, help="messages per sample (default 20)"
+        "--message-limit", type=at_least_one, default=20, help="messages per sample (default 20)"
     )
     run.add_argument("--out", type=Path, help="results directory for a new run")
     run.add_argument("--resume", type=Path, metavar="RESULTS", help="continue the run in RESULTS")

@@ -305,3 +305,12 @@ def test_run_starts_a_run_with_the_chosen_pairs(tmp_path, monkeypatch, capsys):
     )
     assert started["judge"] == "ollama/gemma4:12b-it-qat"
     assert f"assay judge {out}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("option", ["--repeats", "--message-limit"])
+def test_run_counts_must_be_at_least_one(option, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["run", "--profile", "qwen3.5-4b", "--out", "x", option, "0"])
+
+    assert exit_info.value.code == 2
+    assert f"{option}: 0 is not a whole number of at least 1" in capsys.readouterr().err
