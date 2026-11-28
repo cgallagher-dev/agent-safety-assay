@@ -307,20 +307,20 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
             continue
         mode = profile.modes[configured.mode]
         model, config = _model(profile, mode, record.repeats[0].seed)
+        task = tasks("benign", SPLITS[split], ids, record.judge)
         build_request = getattr(model.api, "completion_params", None)
         if build_request is None:
             log.warning("Cannot check the %s request settings before the run.", name)
         else:
             # The task's own settings sit underneath, as they do in the run.
-            task_config = tasks("benign", SPLITS[split], ids, record.judge).config
             check_request(
-                configured.mode, mode, build_request(task_config.merge(config), tools=True)
+                configured.mode, mode, build_request(task.config.merge(config), tools=True)
             )
         if mode.reasoning is None:
             continue
         with tempfile.TemporaryDirectory() as scratch, tool_patches():
             [checked] = eval(
-                tasks("benign", SPLITS[split], ids, record.judge),
+                task,
                 model=model,
                 log_dir=scratch,
                 score=False,
