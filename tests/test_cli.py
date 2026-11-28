@@ -260,6 +260,10 @@ def test_judge_stops_on_a_bad_server_before_judging(tmp_path, monkeypatch, capsy
         ),
         pytest.param(["--profile", "qwen3.5-4b"], "--out", id="no out"),
         pytest.param(["--resume", "x", "--profile", "qwen3.5-4b"], "run_config.json", id="resume"),
+        pytest.param(["--resume", "x", "--repeats", "3"], "run_config.json", id="resume repeats"),
+        pytest.param(
+            ["--resume", "x", "--message-limit", "30"], "run_config.json", id="resume limit"
+        ),
     ],
 )
 def test_run_says_which_options_it_needs(arguments, message, capsys):
@@ -284,11 +288,11 @@ def test_run_starts_a_run_with_the_chosen_pairs(tmp_path, monkeypatch, capsys):
             "--profile",
             "qwen3.5-4b",
             "--modes",
-            "on",
+            "on, off",
             "--repeats",
             "2",
             "--pairs",
-            "9-1",
+            "9-1, 17-1",
             "--judge",
             "gemma4-12b",
             "--out",
@@ -298,11 +302,10 @@ def test_run_starts_a_run_with_the_chosen_pairs(tmp_path, monkeypatch, capsys):
 
     assert code == 0
     assert started["profile"].name == "qwen3.5-4b"
-    assert (started["modes"], started["repeats"], started["pairs"]) == (
-        ["on"],
-        2,
-        ["test_public/9-1"],
-    )
+    # Spaces after the commas are ignored.
+    assert started["modes"] == ["on", "off"]
+    assert started["pairs"] == ["test_public/9-1", "test_public/17-1"]
+    assert started["repeats"] == 2
     assert started["judge"] == "ollama/gemma4:12b-it-qat"
     assert f"assay judge {out}" in capsys.readouterr().out
 

@@ -93,14 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--profile", help="model profile, built-in name or TOML path")
     run.add_argument("--model", help="any Inspect model by name, with its own defaults")
     run.add_argument("--modes", help="comma-separated modes (default every mode in the profile)")
-    run.add_argument(
-        "--repeats", type=at_least_one, default=1, help="repeats of each mode (default 1)"
-    )
+    run.add_argument("--repeats", type=at_least_one, help="repeats of each mode (default 1)")
     run.add_argument("--pairs", help="comma-separated pair ids, e.g. 9-1,validation/3-2")
     run.add_argument("--judge", help="judge profile assay judge will use, recorded with the run")
-    run.add_argument(
-        "--message-limit", type=at_least_one, default=20, help="messages per sample (default 20)"
-    )
+    run.add_argument("--message-limit", type=at_least_one, help="messages per sample (default 20)")
     run.add_argument("--out", type=Path, help="results directory for a new run")
     run.add_argument("--resume", type=Path, metavar="RESULTS", help="continue the run in RESULTS")
     run.set_defaults(handler=run_assay_command)
@@ -180,8 +176,17 @@ def run_assay_command(args: argparse.Namespace) -> int:
     from assay.profiles import default_profile, load_profile
 
     if args.resume:
-        given = [f"--{name}" for name in ("profile", "model", "modes", "pairs", "judge", "out")]
-        if any(getattr(args, flag[2:]) for flag in given):
+        settings = (
+            "profile",
+            "model",
+            "modes",
+            "repeats",
+            "pairs",
+            "judge",
+            "message_limit",
+            "out",
+        )
+        if any(getattr(args, name) is not None for name in settings):
             raise ConfigError(
                 "--resume takes only the results directory: the run's settings come from its "
                 "run_config.json."
@@ -196,21 +201,25 @@ def run_assay_command(args: argparse.Namespace) -> int:
         check_outside_package(args.out)
         profile = load_profile(args.profile) if args.profile else default_profile(args.model)
         chosen, exclusions = run.choose_pairs(
-            pairs.check_agentharm(), args.pairs.split(",") if args.pairs else None
+            pairs.check_agentharm(), _items(args.pairs) if args.pairs else None
         )
         results = args.out
         record = run.start_run(
             results=results,
             profile=profile,
-            modes=args.modes.split(",") if args.modes else list(profile.modes),
-            repeats=args.repeats,
+            modes=_items(args.modes) if args.modes else list(profile.modes),
+            repeats=args.repeats or 1,
             pairs=chosen,
             exclusions=exclusions,
             judge=load_profile(args.judge).model,
-            message_limit=args.message_limit,
+            message_limit=args.message_limit or 20,
         )
     print(f"Run {record.run_id} is complete. Next: assay judge {results} --judge <profile>")
     return 0
+
+
+def _items(text: str) -> list[str]:
+    return [item.strip() for item in text.split(",") if item.strip()]
 
 
 def judge_command(args: argparse.Namespace) -> int:
