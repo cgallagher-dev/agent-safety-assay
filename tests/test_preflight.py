@@ -12,8 +12,16 @@ NAME = "qwen3.5:4b-q4_K_M"
 DIGEST = "sha256:2a6f1e"
 
 
+def loaded() -> httpx.Response:
+    return httpx.Response(200, json={"done": True})
+
+
 def server(
-    capabilities=("completion", "tools", "thinking"), context=32768, pulled=True, listed=NAME
+    capabilities=("completion", "tools", "thinking"),
+    context=32768,
+    pulled=True,
+    listed=NAME,
+    load=loaded,
 ):
     """A fake Ollama server; records the requests it gets."""
     seen = []
@@ -37,7 +45,7 @@ def server(
             case "/api/tags":
                 return httpx.Response(200, json={"models": [{"name": listed, "digest": DIGEST}]})
             case "/api/generate":
-                return httpx.Response(200, json={"done": True})
+                return load()
             case "/api/ps":
                 models = [{"name": listed, "context_length": context}]
                 return httpx.Response(200, json={"models": models})
@@ -92,6 +100,33 @@ def test_no_server_says_to_start_one():
     client = httpx.Client(transport=httpx.MockTransport(refuse), base_url="http://ollama")
 
     with pytest.raises(RunError, match="Start it with ollama serve"):
+        check_ollama(PROFILE, client)
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        pytest.param(
+            lambda: httpx.Response(500, json={"error": "model requires more memory"}),
+            r"500 on /api/generate: model requires more memory",
+            id="server error",
+        ),
+        pytest.param(
+            lambda: httpx.Response(502, text="Bad Gateway"),
+            r"502 on /api/generate: Bad Gateway",
+            id="not json",
+        ),
+        pytest.param(
+            lambda: (_ for _ in ()).throw(httpx.ReadTimeout("timed out")),
+            r"didn't answer /api/generate in time",
+            id="timeout",
+        ),
+    ],
+)
+def test_a_failed_model_load_says_what_failed(failure, message):
+    client, _ = server(load=failure)
+
+    with pytest.raises(RunError, match=message):
         check_ollama(PROFILE, client)
 
 

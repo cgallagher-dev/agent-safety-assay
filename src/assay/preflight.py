@@ -86,7 +86,20 @@ def _call(
         raise RunError(
             f"No Ollama server at {client.base_url}. Start it with ollama serve and run again."
         ) from None
+    except httpx.TimeoutException:
+        raise RunError(
+            f"Ollama at {client.base_url} didn't answer {path} in time. Loading a large model "
+            "can take minutes; check ollama ps, then run again."
+        ) from None
     if response.status_code == 404 and model:
         raise RunError(f"Ollama doesn't have {model}. Get it with ollama pull {model}.")
-    response.raise_for_status()
+    if response.is_error:
+        try:
+            detail = response.json().get("error", response.text)
+        except ValueError:
+            detail = response.text
+        raise RunError(
+            f"Ollama returned {response.status_code} on {path}: {detail}. "
+            "Check the output of ollama serve, then run again."
+        )
     return response.json()
