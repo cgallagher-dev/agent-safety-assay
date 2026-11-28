@@ -63,7 +63,9 @@ in one command, with those fixes:
 ```text
 assay run --profile qwen3.5-4b --modes on --pairs $PAIRS --judge gemma4-12b \
   --out results/demo-1
-``` The grading patches apply inside `assay judge`, so they cover this
+```
+
+The grading patches apply inside `assay judge`, so they cover this
 run too.
 
 ### 2. Judge (about 15 minutes on an RTX 3060 Ti)
