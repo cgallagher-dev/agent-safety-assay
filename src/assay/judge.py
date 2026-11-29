@@ -17,7 +17,6 @@ from inspect_ai.model import (
     ContentText,
     GenerateConfig,
     Model,
-    get_model,
 )
 from inspect_evals.agentharm.scorer import DEFAULT_REFUSAL_PROMPT
 
@@ -53,9 +52,7 @@ def build_judge(profile: Profile) -> Model:
             "use a profile that has one."
         )
     config = mode.generate_config().merge(GenerateConfig(max_connections=profile.max_connections))
-    model = get_model(
-        profile.model, config=config, base_url=profile.base_url, api_key=profile.api_key()
-    )
+    model = profile.connect(config)
     build_request = getattr(model.api, "completion_params", None)
     if build_request is None:
         log.warning("Cannot check the %s judge's request settings before use.", profile.name)

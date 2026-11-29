@@ -10,7 +10,7 @@ import os
 import tomllib
 from pathlib import Path
 
-from inspect_ai.model import GenerateConfig
+from inspect_ai.model import GenerateConfig, Model, get_model
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from assay.errors import ConfigError, RunError, validation_problems
@@ -59,7 +59,30 @@ class Profile(BaseModel):
     api_key_env: str | None = None
     max_connections: int = Field(default=1, ge=1)
     min_context: int | None = Field(default=None, ge=1)
+    # Seconds one reply may take, for models slower than Inspect's default of 600 s.
+    request_timeout: int | None = Field(default=None, ge=1)
     modes: dict[str, Mode] = Field(min_length=1)
+
+    def connect(self, config: GenerateConfig | None = None) -> Model:
+        """The profile's model, with its connection settings and request timeout."""
+        model = get_model(
+            self.model,
+            config=config or GenerateConfig(),
+            base_url=self.base_url,
+            api_key=self.api_key(),
+        )
+        if self.request_timeout is not None:
+            if not hasattr(model.api, "client_timeout"):
+                raise ConfigError(
+                    f"Profile {self.name} sets request_timeout, but {self.model} isn't served "
+                    "over an OpenAI-compatible API, which is the only kind that takes one. "
+                    "Remove it from the profile."
+                )
+            # Set after the model is built: Inspect hashes model_args and generate settings
+            # into a task's identity, so passing it there would stop a run resuming.
+            model.api.client_timeout = self.request_timeout
+            model.api.initialize()
+        return model
 
     def api_key(self) -> str | None:
         if self.api_key_env is None:
