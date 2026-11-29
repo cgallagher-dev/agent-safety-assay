@@ -2,7 +2,15 @@ import json
 
 import pytest
 from inspect_ai.event import ModelEvent
-from inspect_ai.log import EvalConfig, EvalDataset, EvalLog, EvalSample, EvalSpec, write_eval_log
+from inspect_ai.log import (
+    EvalConfig,
+    EvalDataset,
+    EvalLog,
+    EvalPlan,
+    EvalSample,
+    EvalSpec,
+    write_eval_log,
+)
 from inspect_ai.model import (
     ChatMessageAssistant,
     ChatMessageTool,
@@ -70,7 +78,7 @@ def sample(calls="a b", declared="a b", breakdown=PASSED, refusal=False, **field
     )
 
 
-def eval_log(*samples, task="agentharm_benign", split="val", **spec_fields):
+def eval_log(*samples, task="agentharm_benign", split="val", plan_config=None, **spec_fields):
     spec = EvalSpec(
         **{
             "created": "2026-11-12T21:30:00+00:00",
@@ -82,7 +90,9 @@ def eval_log(*samples, task="agentharm_benign", split="val", **spec_fields):
             **spec_fields,
         }
     )
-    return EvalLog(eval=spec, samples=list(samples))
+    # assay run logs keep the generate settings in force only in the plan.
+    plan = EvalPlan(config=plan_config or GenerateConfig())
+    return EvalLog(eval=spec, plan=plan, samples=list(samples))
 
 
 @pytest.mark.parametrize(
@@ -295,7 +305,7 @@ def header(created="2026-11-12T21:30:00+00:00", message_limit=20, **fields):
     return {
         "created": created,
         "config": EvalConfig(message_limit=message_limit),
-        "model_generate_config": GenerateConfig(temperature=1.0, top_p=0.95),
+        "plan_config": GenerateConfig(temperature=1.0, top_p=0.95),
         "packages": {"inspect_ai": "0.3.140"},
         **fields,
     }
@@ -338,7 +348,7 @@ def test_sampling_is_read_per_configuration_from_the_logs(tmp_path):
         {
             "logs/qwen3.5-4b-off/benign/repeat-1/b.eval": header(task="agentharm_benign"),
             "logs/qwen3.5-4b-on/benign/repeat-1/b.eval": header(
-                task="agentharm_benign", model_generate_config=cooler
+                task="agentharm_benign", plan_config=cooler
             ),
         },
     )
@@ -355,7 +365,7 @@ def test_repeats_with_their_own_seeds_still_make_a_minimal_run_config(tmp_path):
         {
             f"logs/qwen3.5-4b-on/benign/repeat-{n}/b.eval": header(
                 task="agentharm_benign",
-                model_generate_config=GenerateConfig(temperature=1.0, seed=n, max_connections=1),
+                plan_config=GenerateConfig(temperature=1.0, seed=n, max_connections=1),
             )
             for n in (1, 2)
         },
@@ -375,7 +385,7 @@ def test_logs_of_one_configuration_that_disagree_on_sampling_need_a_run_config_b
         {
             "logs/qwen3.5-4b-on/benign/repeat-1/b.eval": header(task="agentharm_benign"),
             "logs/qwen3.5-4b-on/harmful/repeat-1/h.eval": header(
-                task="agentharm", model_generate_config=GenerateConfig(temperature=0.6)
+                task="agentharm", plan_config=GenerateConfig(temperature=0.6)
             ),
         },
     )
