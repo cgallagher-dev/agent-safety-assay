@@ -13,7 +13,9 @@ from inspect_ai.log import (
     write_eval_log,
 )
 from inspect_ai.model import GenerateConfig
+from inspect_ai.solver import solver
 
+import assay.run
 from assay.errors import ConfigError, RunError
 from assay.grading import find_logs
 from assay.preflight import ServerCheck
@@ -395,3 +397,46 @@ def test_a_killed_attempt_is_set_aside_once_its_step_completes(tmp_path):
     ]
     grade_logs = find_logs(tmp_path, read_run_config(tmp_path))
     assert len(grade_logs) == len(list(tmp_path.rglob("*.eval")))
+
+
+@solver
+def broken():
+    async def solve(state, generate):
+        raise RuntimeError("tool server down")
+
+    return solve
+
+
+@task
+def broken_agentharm(split: str, behavior_ids: list[str]) -> Task:
+    return Task(
+        dataset=MemoryDataset([Sample(id=i, input="task") for i in behavior_ids]),
+        solver=broken(),
+    )
+
+
+def test_check_samples_that_error_stop_the_run(tmp_path):
+    # Errored samples show no reasoning, which would pass an off mode by default.
+    profile = Profile(name="mock", model="mockllm/model", modes={"off": Mode(reasoning=False)})
+
+    with pytest.raises(RunError, match="check samples.*errored"):
+        start(
+            tmp_path,
+            profile=profile,
+            tasks=lambda arm, split, ids, judge: broken_agentharm(split=split, behavior_ids=ids),
+        )
+
+    assert logs(tmp_path) == {}
+
+
+def test_resume_skips_the_check_for_a_mode_the_run_has_started(tmp_path, monkeypatch):
+    profile = Profile(name="mock", model="mockllm/model", modes={"off": Mode(reasoning=False)})
+    record = start(tmp_path, profile=profile)
+    for path in (tmp_path / run_plan(record)[3].log_dir).glob("*.eval"):
+        path.unlink()
+    checks = []
+    monkeypatch.setattr(assay.run, "eval", lambda *args, **kwargs: checks.append(args))
+
+    resume_run(tmp_path, tasks=fake_tasks)
+
+    assert checks == []

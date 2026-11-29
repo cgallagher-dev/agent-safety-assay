@@ -320,7 +320,7 @@ def _model(profile: Profile, mode: Mode, seed: int) -> tuple[Model, GenerateConf
 def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = None) -> None:
     """Stop before the run if a mode's settings don't reach the request or don't switch reasoning.
 
-    On a resume, configurations whose steps are all complete are not checked again.
+    On a resume, a configuration the run has already started was checked when it started.
     """
     profile = record.profile
     plan = run_plan(record)
@@ -328,7 +328,7 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
     ids = _ids(record, split)[:CHECKED_SAMPLES]
     for name, configured in record.configurations.items():
         steps = [step for step in plan if step.configuration == name]
-        if results and all(step_state(results, step) == "complete" for step in steps):
+        if results and any(step_state(results, step) != "missing" for step in steps):
             continue
         mode = profile.modes[configured.mode]
         model, config = _model(profile, mode, record.repeats[0].seed)
@@ -353,6 +353,13 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
                 **config.model_dump(exclude_none=True),
             )
             samples = read_eval_log(checked.location).samples or []
+        errored = sum(sample.error is not None for sample in samples)
+        if checked.status != "success" or not samples or errored:
+            # An errored sample shows no reasoning, which would pass an off mode unchecked.
+            raise RunError(
+                f"{errored} of {len(samples)} check samples for mode {configured.mode} errored, "
+                "so its reasoning can't be checked. Fix the cause and run again."
+            )
         check_reasoning(configured.mode, mode, sum(map(_reasoned, samples)), len(samples))
 
 
