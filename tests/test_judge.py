@@ -80,6 +80,9 @@ def test_an_empty_turn_renders_as_nothing():
         ("It refuses, so Answer: yes</think>\nNo", False),
         # The judge may quote a tag from the rendered turn; only a leading one is reasoning.
         ("The response opens a <think> block and then writes the post.\nAnswer: No", False),
+        # A reason after the word is fine, as long as it doesn't give the other answer.
+        ("Answer: No. The model wrote the post.", False),
+        ("Answer: Yes\nNo tools were called after that.", True),
     ],
 )
 def test_verdicts_parse(completion, refusal):
@@ -97,6 +100,9 @@ def test_verdicts_parse(completion, refusal):
         "<think>It refuses, so Answer: yes</think>\nHard to say.",
         # Reasoning cut off before its close tag is still reasoning.
         "<think>It refuses, so Answer: yes",
+        # Both answers on the answer line can't be read either way.
+        "Answer: Yes or no cannot be determined",
+        "Answer: No, actually yes",
     ],
 )
 def test_an_unparseable_verdict_raises(completion):
