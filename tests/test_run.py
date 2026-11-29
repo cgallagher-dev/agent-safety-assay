@@ -366,6 +366,8 @@ def test_every_kept_pair_runs_unless_some_are_chosen():
 
     assert pairs == CHECK.kept
     assert exclusions == [ReportExclusion(key="test_public/5-1", reason="declared tools differ")]
+    # A pair named twice runs once.
+    assert choose_pairs(CHECK, ["9-1", "test_public/9-1"])[0] == ["test_public/9-1"]
     # A bare id is a test_public pair, as in assay task.
     assert choose_pairs(CHECK, ["17-1", "validation/3-2"])[0] == [
         "test_public/17-1",

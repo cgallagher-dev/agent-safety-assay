@@ -228,7 +228,7 @@ def choose_pairs(
     exclusions = [Exclusion(key=key, reason=reason) for key, reason in excluded.items()]
     if not requested:
         return check.kept, exclusions
-    keys = [key if "/" in key else f"test_public/{key}" for key in requested]
+    keys = list(dict.fromkeys(key if "/" in key else f"test_public/{key}" for key in requested))
     for key in keys:
         if key in excluded:
             raise ConfigError(f"Pair {key} is excluded ({excluded[key]}), so it can't be run.")
