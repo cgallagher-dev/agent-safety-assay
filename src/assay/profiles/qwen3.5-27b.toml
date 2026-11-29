@@ -4,6 +4,9 @@ model = "ollama/qwen3.5:27b-q4_K_M"
 # Ollama serves one request at a time unless OLLAMA_NUM_PARALLEL is set.
 max_connections = 1
 min_context = 32768
+# At about 6.6 tokens a second on the Mac, a long reasoning turn takes more than
+# Inspect's default 600 s, so the request would time out and be retried.
+request_timeout = 2400
 
 # Case-study decoding (evaluation plan, "Decoding"): the sampling Ollama serves
 # for Qwen3.5. Its top_k of 20 is left to the server, because Inspect's Ollama

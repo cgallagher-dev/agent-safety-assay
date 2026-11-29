@@ -17,7 +17,6 @@ from inspect_ai.model import (
     ContentReasoning,
     GenerateConfig,
     Model,
-    get_model,
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -313,8 +312,7 @@ def _model(profile: Profile, mode: Mode, seed: int) -> tuple[Model, GenerateConf
     config = mode.generate_config().merge(
         GenerateConfig(seed=seed, max_connections=profile.max_connections)
     )
-    model = get_model(profile.model, base_url=profile.base_url, api_key=profile.api_key())
-    return model, config
+    return profile.connect(), config
 
 
 def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = None) -> None:

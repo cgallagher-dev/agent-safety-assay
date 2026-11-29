@@ -9,6 +9,7 @@ from assay.errors import ConfigError, RunError
 from assay.profiles import (
     BUILT_IN,
     Mode,
+    Profile,
     check_reasoning,
     check_request,
     default_profile,
@@ -151,3 +152,23 @@ def test_no_model_tag_appears_in_python_source():
 
     assert MODEL_TAG.search("model = 'ollama/qwen3.5:4b'")
     assert offenders == []
+
+
+def test_a_slow_model_gets_a_longer_request_timeout():
+    # A long reasoning turn from the 27B takes more than Inspect's default 600 s.
+    profile = load_profile("qwen3.5-27b").model_copy(update={"base_url": "http://127.0.0.1:9/v1"})
+
+    model = profile.connect()
+
+    assert profile.request_timeout == 2400
+    assert model.api.client.timeout == 2400
+    # Inspect rebuilds its client after some errors; the timeout has to survive that.
+    model.api.initialize()
+    assert model.api.client.timeout == 2400
+
+
+def test_a_request_timeout_on_a_provider_that_cannot_take_one_is_refused():
+    profile = Profile(name="mock", model="mockllm/model", request_timeout=60, modes={"off": Mode()})
+
+    with pytest.raises(ConfigError, match="request_timeout"):
+        profile.connect()
