@@ -26,8 +26,9 @@ test a new model without changing code.
 - `assay run --profile <name|path>` accepts a built-in name or a TOML file.
 - `assay run --model <inspect model>` runs with a default single-mode profile.
 - A profile gives the Inspect model string, connection settings, max
-  connections, a minimum context length, and the reasoning modes, each with
-  its own request parameters and sampling settings.
+  connections, a minimum context length, an optional request timeout for
+  slow models, and the reasoning modes, each with its own request
+  parameters and sampling settings.
 - API keys are read from environment variables, never from the profile.
 - An invalid profile fails before any model call, with a message that names
   the field.
