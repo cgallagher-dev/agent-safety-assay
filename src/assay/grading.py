@@ -156,13 +156,15 @@ def run_config_from_logs(results: Path, judge: str) -> RunConfig:
                 "Move it there or out of the results directory."
             )
         profile, _, mode = match[1].rpartition("-")
-        spec = read_eval_log(str(path), header_only=True).eval
+        header = read_eval_log(str(path), header_only=True)
+        spec = header.eval
         split = LOG_SPLITS.get((spec.task_args or {}).get("split"))
         if split is None:
             raise EvidenceError(f"{relative} does not record which AgentHarm split it ran.")
         splits.add(split)
         starts.append(datetime.fromisoformat(spec.created))
-        generate = spec.model_generate_config.model_dump(exclude_none=True)
+        # The plan holds every generate setting in force; assay run's logs keep them nowhere else.
+        generate = header.plan.config.model_dump(exclude_none=True)
         found["versions"].add(json.dumps(spec.packages, sort_keys=True))
         sampling[profile, mode].add(
             json.dumps(
