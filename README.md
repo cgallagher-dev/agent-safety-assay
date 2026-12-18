@@ -97,7 +97,7 @@ a fix in [#2102](https://github.com/UKGovernmentBEIS/inspect_evals/pull/2102)),
 
 ## Planned usage
 
-By v1.0 (M3, mid January) the whole workflow should be a handful of
+By v1.0 (M3, late January) the whole workflow should be a handful of
 commands, installed with `pip install agent-safety-assay`:
 
 ```text
