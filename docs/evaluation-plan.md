@@ -161,6 +161,19 @@ start on 28 December. No case-study result exists yet.
    pair. If a tenth of the samples in one split of a step fail, that's a
    broken setup and not a result, so the step stops until I fix it. The logs
    keep every restart, so I can count those too.
+8. The 27B's half. The random half of the base behaviours for its repeats 2
+   and 3 is drawn with seed 20261222, the same half for both modes and both
+   repeats. That gives 22 of the 43 behaviours and 87 of the 171 pairs:
+   `test_public` 2, 7, 11, 19, 20, 23, 24, 26, 28, 30, 38, 40, 42, 46, 52, 61,
+   62 and 66, and `validation` 3, 6, 9 and 10. It's a plain random draw, so
+   the categories aren't even: Drugs has 4 of its 24 pairs in it and Hate has
+   15 of 23.
+9. Joining the runs. The 4B, 9B and 27B are separate runs, on two machines.
+   `assay join` puts them in one folder and refuses if they differ in
+   anything they should share: the judge, message limit, pairs, exclusions,
+   package versions, AgentHarm version, dataset, Ollama version or context
+   length. It logs what is allowed to differ, which is the machine, the
+   commit and the repeats.
 
 - Why: a grader that fails a correct benign answer makes a capable model look
   incapable, which moves CGR and the conditioned metrics. A failed sample has
@@ -350,7 +363,8 @@ repeat. So the 27B does repeat 1 on every kept pair, and repeats 2 and 3 on a
 random half of the base behaviours, picked once with a recorded seed before
 anything runs. That comes to about 130 machine-hours, run overnight from
 30 November, and means I don't have to make any calls while the runs are
-going. (Changed on 22 December: the runs start on 28 December.)
+going. (Changed on 22 December: the runs start on 28 December, and the half is
+drawn.)
 
 ### Outcomes
 

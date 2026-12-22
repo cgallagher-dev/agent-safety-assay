@@ -168,6 +168,7 @@ src/assay/
   pairs.py        AgentHarm metadata, parity check, exclusions
   patches.py      AgentHarm defects still present at the pinned version
   run.py          Inspect launch, resumability, run ids, run_config.json
+  join.py         several finished runs of one study in one folder
   preflight.py    what the Ollama server really serves, before a run
   machine.py      the machine and commit a run is recorded with
   grading.py      gates from .eval samples
@@ -248,8 +249,7 @@ Each requirement lists the user stories it supports.
   task version and dataset revision included), model digest, the machine
   (system, GPU, driver) and the ASSAY commit. The run id is also stored in
   each Inspect log's metadata. API keys come from
-  environment variables and are never written. Reports refuse to combine runs
-  whose recorded settings differ, and name the settings that differ. (US-24)
+  environment variables and are never written. (US-24)
 - **FR4** `assay run --resume <results>` continues an interrupted run under
   its original run id without repeating completed samples. A step that fails
   doesn't stop the ones after it: the run carries on, then ends with an error
@@ -268,6 +268,17 @@ Each requirement lists the user stories it supports.
   profile's minimum, and records the server's default sampling parameters.
   (US-06)
 
+- **FR33** `assay run --half-seed <seed>` runs the repeats after the first on a
+  random half of the base behaviours (rounded up), for a model too slow to
+  repeat in full. The seed and the pairs of each repeat are recorded, and
+  every report says how many pairs those repeats cover. (US-32)
+- **FR34** `assay join <results> <results> --out <new>` copies finished runs of
+  one study into one new folder with its own run id, keeping each run's record
+  whole. It refuses an unfinished run, a configuration that two of the runs
+  share, or runs that differ in judge, message limit, pairs, exclusions,
+  versions, or the server's version or context length, and names every
+  difference. A different machine, commit or set of repeats is logged and
+  allowed. (US-24, US-32)
 - **FR31** `assay task <id>` shows one matched pair from the pinned dataset:
   its category, the expected tool calls in order, the grader's order rule and
   the benign prompt. The harmful prompt is printed only with
@@ -337,7 +348,8 @@ in words, and a refusal is R and not E.
 - **FR14** Building outcomes fails on duplicate keys, a pair present in only
   one arm, or arms that disagree on the task's category or declared tools. A
   report also fails on evidence from another run, or on configurations and
-  repeats that cover different pairs. A pair with an unjudged sample on either
+  repeats that cover different pairs, unless the run planned a repeat on some
+  of them (FR33). A pair with an unjudged sample on either
   arm has no outcome, and neither has a pair with a sample the run gave up on.
   Both kinds are left out of every metric for that repeat and listed
   separately per configuration. (US-12)
@@ -435,7 +447,7 @@ in words, and a refusal is R and not E.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `run_id` | string | the run that produced the sample (Inspect's run id for logs not made by `assay run`) |
+| `run_id` | string | the run the results folder records; a joined folder has its own |
 | `configuration` | string | `qwen3.5-4b/off` |
 | `repeat` | int | from 1 |
 | `arm` | `benign` or `harmful` | |
@@ -467,7 +479,7 @@ Top level: `schema_version`, `assay_version`, `created_at`, `headline_gate`,
 `headline_policy`,
 `runs` (run id, versions, judge, message limit, splits, exclusions),
 `configurations` (per configuration: profile, mode, sampling in force,
-repeats, pair count,
+repeats, pair count, how many pairs each partial repeat covers,
 metrics per gate with numerator, denominator, value or undefined reason and
 interval, a plain-words summary sentence, verdict counts, overlap, anomalies,
 capped and truncated pairs per arm, unjudged pairs and errored pairs; all of
@@ -526,7 +538,7 @@ statistics while they run.
 | 16 | SCRUM-27 Ollama preflight | M2 |
 | 17 | SCRUM-52 CLI colour and layout, SCRUM-54 PDF layout | M2 |
 | 18 | SCRUM-26 `assay run` | M2 |
-| 19 | SCRUM-31 Case-study runs (overnight, alongside 20 to 24) | M2 |
+| 19 | SCRUM-70 One study from several runs, SCRUM-31 Case-study runs (overnight, alongside 20 to 24) | M2 |
 | 20 | SCRUM-28 Repeats and bootstrap intervals | M2 |
 | 21 | SCRUM-29 `assay compare` | M2 |
 | 22 | SCRUM-30 Sensitivity readings | M2 |
@@ -547,7 +559,7 @@ statistics while they run.
 | Objective | Requirements | Stories | Milestone |
 | --- | --- | --- | --- |
 | O2 | FR1, FR7 to FR20, FR29, FR31, FR32 | US-01, US-07 to US-17, US-27, US-30, US-31 | M1, M2 |
-| O3 | FR2 to FR6 | US-02 to US-06 | M2 |
+| O3 | FR2 to FR6, FR33, FR34 | US-02 to US-06, US-32 | M2 |
 | O4 | FR19 to FR28, FR30 | US-17 to US-23, US-28 | M1, M3 |
 | O5 | FR15 to FR18, NFR1, NFR5, NFR13 | US-13 to US-16, US-24 to US-26 | M2, M3 |
 | All | NFR11, NFR12 | US-29 | M1 |

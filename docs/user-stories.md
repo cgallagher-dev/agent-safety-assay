@@ -58,6 +58,17 @@ long 27B run is not lost to one interruption.
 
 Must, M2. FR2, FR4.
 
+### US-32 One study from several runs
+As a researcher with two machines and one slow model, I want to run each model
+on its own and join the results, so that one report covers the whole study.
+- `assay join` puts finished runs in one new folder and keeps each run's own
+  record.
+- A slow model can do its later repeats on a random half of the base
+  behaviours, chosen with a recorded seed.
+- Every report says when a repeat covers only some of the pairs.
+
+Must, M2. FR33, FR34.
+
 ### US-05 Score after generation
 As an evaluator with limited memory, I want grading and refusal judging to run
 after the agent model has finished, so that a large target and the judge never
@@ -275,12 +286,12 @@ As a researcher, I want every run to record its versions, model digest,
 profile, judge and settings, so that results can be reproduced and are never
 mixed by accident.
 - `run_config.json` holds the run id and every setting. Reports show the run
-  id and refuse to combine runs whose settings differ, naming the
-  differences.
+  id. `assay join` refuses to combine runs whose shared settings differ,
+  naming the differences.
 - The sampling settings in force, each repeat's seed, the machine and the
   ASSAY commit are recorded. API keys never are.
 
-Must, M2. FR3, NFR1.
+Must, M2. FR3, FR34, NFR1.
 
 ### US-25 Judge agreement with human labels
 As a researcher, I want the judge checked against my own labels, so that I can

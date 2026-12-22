@@ -30,9 +30,9 @@ ASSAY is built on [Inspect](https://inspect.aisi.org.uk) and works with any mode
 Inspect can reach. Models are described by profiles, not code.
 
 **Status:** in development (December 2026). This is my final-year project at
-TUS Athlone. `assay pairs`, `assay task`, `assay run`, `assay judge`,
-`assay report`, `assay pdf` and `assay dashboard` work on `main`. The rest of
-the commands below are planned.
+TUS Athlone. `assay pairs`, `assay task`, `assay run`, `assay join`,
+`assay judge`, `assay report`, `assay pdf` and `assay dashboard` work on
+`main`. The rest of the commands below are planned.
 See [docs/spec.md](docs/spec.md) and the [Jira board](https://cgallagherdev.atlassian.net/jira/software/projects/SCRUM/boards/1).
 
 ## Quick start
@@ -163,6 +163,9 @@ assay task 61-1                               # one pair's tools and benign prom
 assay run --profile qwen3.5-4b --judge gemma4-12b --out results/4b
 assay run --model ollama/llama3.2 --judge gemma4-12b --out results/llama
 assay run --resume results/4b                 # continue an interrupted run
+assay run --profile qwen3.5-27b --judge gemma4-12b --out results/27b \
+    --repeats 3 --half-seed 7                 # later repeats on half the behaviours
+assay join results/4b results/27b --out results/study   # one folder for one report
 assay judge results/4b --judge gemma4-12b     # graders and refusal judge over saved logs
 assay report results/4b                       # metrics, text / JSON / CSV
 assay ls results/4b                           # summarise a results folder
