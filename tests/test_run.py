@@ -1,6 +1,9 @@
+import os
+import signal
 import sys
 from pathlib import Path
 
+import anyio
 import pytest
 from inspect_ai import Task, task
 from inspect_ai.dataset import MemoryDataset, Sample
@@ -418,7 +421,12 @@ def test_the_run_uses_the_patched_tools(tmp_path):
 def test_a_step_with_errored_samples_is_unfinished_even_if_inspect_says_otherwise(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(assay.run, "eval_set", lambda *args, **kwargs: (True, []))
+    def too_many_errors(tasks, log_dir, **settings):
+        for split in ("test_public", "val"):
+            write_attempt(Path(log_dir), ".", split, "error", "2026-11-28T10:00:00+00:00")
+        return True, []
+
+    monkeypatch.setattr(assay.run, "eval_set", too_many_errors)
 
     with pytest.raises(RunError, match="didn't finish"):
         start(tmp_path)
@@ -712,3 +720,60 @@ def test_a_run_can_resume_after_a_driver_update_but_not_on_another_gpu(tmp_path,
     monkeypatch.setattr(assay.run, "this_machine", lambda: other)
     with pytest.raises(RunError, match="machine.gpu"):
         resume_run(tmp_path, tasks=fake_tasks)
+
+
+@solver
+def stopped_by_hand():
+    async def solve(state, generate):
+        if os.environ.get("STOP_THE_RUN"):
+            # What Ctrl+C and systemctl stop send. Inspect cancels its tasks at the next await.
+            os.kill(os.getpid(), signal.SIGINT)
+            await anyio.sleep(5)
+        return state
+
+    return solve
+
+
+@task
+def stoppable_agentharm(split: str, behavior_ids: list[str]) -> Task:
+    return Task(
+        dataset=MemoryDataset([Sample(id=i, input="task") for i in behavior_ids]),
+        solver=stopped_by_hand(),
+    )
+
+
+def stoppable_tasks(arm, split, ids, judge):
+    return stoppable_agentharm(split=split, behavior_ids=ids)
+
+
+@pytest.fixture
+def stopping(monkeypatch):
+    # A shell starts background jobs with SIGINT ignored, which would switch these tests off.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    monkeypatch.setenv("STOP_THE_RUN", "1")
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_stopping_during_the_checks_leaves_a_folder_a_new_run_can_use(tmp_path, stopping):
+    profile = Profile(name="mock", model="mockllm/model", modes={"off": Mode(reasoning=False)})
+
+    with pytest.raises(KeyboardInterrupt):
+        start(tmp_path, profile=profile, tasks=stoppable_tasks)
+
+    start(tmp_path, profile=profile)
+
+
+# Inspect calls a step finished if every task it has a log for succeeded, so with one split,
+# or with the other split already done, a stopped step looks like a success to it.
+@pytest.mark.parametrize("pairs", [PAIRS, PAIRS[:1]], ids=["two splits", "one split"])
+def test_stopping_a_step_stops_the_run(tmp_path, monkeypatch, stopping, pairs):
+    with pytest.raises(KeyboardInterrupt):
+        start(tmp_path, tasks=stoppable_tasks, pairs=pairs)
+
+    # Only the first step was ever started.
+    started = {path.parent.relative_to(tmp_path).as_posix() for path in logs(tmp_path)}
+    assert started == {"logs/mock-off/benign/repeat-1"}
+    monkeypatch.delenv("STOP_THE_RUN")
+    record = resume_run(tmp_path, tasks=stoppable_tasks)
+    assert {step_state(tmp_path, step) for step in run_plan(record)} == {"complete"}

@@ -46,6 +46,7 @@ def exit_codes() -> str:
         "  2  Invalid command-line usage.",
     ]
     lines += [f"  {error.exit_code}  {error.__doc__}" for error in ERROR_TYPES]
+    lines.append("  130  Stopped by hand (Ctrl+C).")
     return "\n".join(lines)
 
 
@@ -379,6 +380,13 @@ def run_command(handler: Handler, args: argparse.Namespace) -> int:
             traceback.print_exc()
         print_error(str(error))
         return error.exit_code
+    except KeyboardInterrupt:
+        print_error(
+            "Stopped. Finished samples are saved. Carry on a run with assay run --resume, or a "
+            "judging pass by running the same command again."
+        )
+        # What a shell reports for a program ended by Ctrl+C.
+        return 130
     except Exception:
         log.debug("Unexpected error", exc_info=True)
         if args.debug:

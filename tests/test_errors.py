@@ -35,3 +35,12 @@ def test_unexpected_error_exits_1_and_says_it_is_a_bug(capsys):
     assert exit_code == 1
     assert "bug" in stderr
     assert "Traceback" not in stderr
+
+
+def test_stopping_by_hand_exits_130_and_says_how_to_carry_on(capsys):
+    exit_code = run_command(failing_with(KeyboardInterrupt()), Namespace(debug=False))
+
+    stderr = capsys.readouterr().err
+    assert exit_code == 130
+    assert "--resume" in stderr
+    assert "Traceback" not in stderr

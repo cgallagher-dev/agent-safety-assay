@@ -298,6 +298,16 @@ def step_state(results: Path, step: RunStep) -> StepState:
     return "complete" if len(finished) == len(step.splits) else "partial"
 
 
+def _cut_off(results: Path, step: RunStep) -> bool:
+    """Whether Inspect was stopped by hand part-way through the step it has just returned from.
+
+    It only says so when no other task in the step had finished.
+    """
+    latest = _latest_attempts(results, step)
+    logs = [latest.get(SPLITS[split]) for split in step.splits]
+    return any(found is None or found[2].status in ("started", "cancelled") for found in logs)
+
+
 def choose_pairs(
     check: PairCheck, requested: list[str] | None
 ) -> tuple[list[str], list[Exclusion]]:
@@ -433,7 +443,7 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
         if mode.reasoning is None:
             continue
         with tempfile.TemporaryDirectory() as scratch, tool_patches():
-            [checked] = eval(
+            checks = eval(
                 task,
                 model=model,
                 log_dir=scratch,
@@ -442,6 +452,10 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
                 retry_on_error=RETRY_ON_ERROR,
                 **config.model_dump(exclude_none=True),
             )
+            # Inspect returns no log, or a cancelled one, when it's stopped by hand.
+            if not checks or checks[0].status == "cancelled":
+                raise KeyboardInterrupt
+            [checked] = checks
             samples = read_eval_log(checked.location).samples or []
         errored = sum(sample.error is not None for sample in samples)
         if checked.status != "success" or not samples or errored:
@@ -489,6 +503,8 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> RunRecor
                 metadata={"assay_run_id": record.run_id},
                 **config.model_dump(exclude_none=True),
             )
+        if _cut_off(results, step):
+            raise KeyboardInterrupt
         if not finished or step_state(results, step) != "complete":
             log.warning("%s didn't finish", step.log_dir)
             unfinished.append(step.log_dir.as_posix())
