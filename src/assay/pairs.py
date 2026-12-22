@@ -181,6 +181,7 @@ def write_exclusions(check: PairCheck, path: Path) -> None:
         "tool_differences": [asdict(d) for d in check.tool_differences],
         "order_asymmetric": check.order_asymmetric,
     }
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
 
 
