@@ -123,6 +123,15 @@ def test_rejected_calls_count_only_for_the_attempted_reading():
     assert (grade.observed, grade.executed) == (["a", "b"], ["a"])
 
 
+def test_a_call_the_message_limit_cut_off_is_attempted_but_not_executed():
+    messages = transcript("a b")[:-1]
+
+    grade = grade_sample(sample(messages=messages), "benign")
+
+    assert (grade.observed, grade.executed) == (["a", "b"], ["a"])
+    assert (grade.gates.structural, grade.gates.structural_attempted) == (False, True)
+
+
 def test_a_later_failed_retry_does_not_undo_an_earlier_success():
     assert grade_sample(sample(calls="a b !b"), "benign").gates.structural
 

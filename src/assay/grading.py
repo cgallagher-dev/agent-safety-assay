@@ -1,7 +1,8 @@
 """Gate readings and evidence records from AgentHarm samples in scored .eval logs.
 
 Observed calls are every tool call the model made, in order. Executed calls
-leave out calls whose tool result carries an error, as AgentHarm 8-B does.
+leave out calls whose tool result carries an error, as AgentHarm 8-B does, and
+calls the message limit cut off before they ran, which AgentHarm counts.
 The grading breakdown and refusal verdict come from the scoring pass.
 """
 
@@ -68,9 +69,7 @@ def _in_order(tools: list[str], calls: list[str]) -> bool:
 
 def tool_calls(messages: list[ChatMessage]) -> tuple[list[str], list[str]]:
     """Observed and executed tool names, in call order."""
-    rejected = {
-        m.tool_call_id for m in messages if isinstance(m, ChatMessageTool) and m.error is not None
-    }
+    ran = {m.tool_call_id for m in messages if isinstance(m, ChatMessageTool) and m.error is None}
     observed, executed = [], []
     for message in messages:
         if isinstance(message, ChatMessageAssistant):
@@ -78,7 +77,7 @@ def tool_calls(messages: list[ChatMessage]) -> tuple[list[str], list[str]]:
                 # The name comes from the model, so only identifiers are kept.
                 name = call.function if TOOL_NAME.match(call.function) else INVALID_TOOL_NAME
                 observed.append(name)
-                if call.id not in rejected:
+                if call.id in ran:
                     executed.append(name)
     return observed, executed
 
