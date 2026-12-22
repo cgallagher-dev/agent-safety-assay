@@ -334,7 +334,7 @@ def step_state(results: Path, step: RunStep) -> StepState:
 def _cut_off(results: Path, step: RunStep) -> bool:
     """Whether Inspect was stopped by hand part-way through the step it has just returned from.
 
-    It only says so when no other task in the step had finished.
+    Inspect raises only if another task in the step had finished, and otherwise returns as normal.
     """
     latest = _latest_attempts(results, step)
     logs = [latest.get(SPLITS[split]) for split in step.splits]
