@@ -7,9 +7,11 @@ the use is to improve the safety and security of AI systems. If you share
 it or anything built from it, keep the LICENSE and credit the original
 project.
 
-ASSAY builds on the work below. None of it is copied into this
-repository; it is installed as a dependency or downloaded at run time,
-and each keeps its own licence.
+ASSAY builds on the work below. It is installed as a dependency or
+downloaded at run time, and each keeps its own licence. The only part
+copied into this repository is short extracts of the Inspect Evals
+graders and tools in src/assay/patches.py, which the patches match
+against. They stay under its MIT License.
 
 Inspect (inspect-ai)
   UK AI Security Institute. MIT License.

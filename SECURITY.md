@@ -12,8 +12,9 @@ harmful text and tool arguments. This is how ASSAY handles that material:
 - Benchmark data is downloaded at run time and never committed.
 - Evaluation logs (`*.eval`), `results/`, `data/` and AgentHarm's dataset files
   are ignored by git, and CI fails if any of them is ever tracked.
-- Derived evidence files hold identifiers, tool names and booleans only, never
-  prompts, responses, reasoning or tool arguments.
+- Derived evidence files hold identifiers, categories, tool names, counts,
+  scores and booleans only, never prompts, responses, reasoning or tool
+  arguments.
 - The dashboard backend never sends harmful-arm prompt, response, reasoning or
   tool-argument text to the browser. Harmful traces are shown as structure:
   tool names, execution status and verdicts.
