@@ -36,7 +36,8 @@ ARMS = ("benign", "harmful")
 StepState = Literal["complete", "partial", "missing"]
 # Samples a mode's reasoning is checked on before the run starts.
 CHECKED_SAMPLES = 3
-# A sample that errors is retried this many times before its task fails.
+# A sample that errors is retried this many times before its task fails, and a failed task
+# this many times. Inspect's default of ten could spend a night on one sample.
 RETRY_ON_ERROR = 3
 # Builds one arm's task for one AgentHarm split: (arm, split, sample ids, judge).
 TaskBuilder = Callable[[str, str, list[str], str], Task]
@@ -216,6 +217,19 @@ def _set_aside_superseded(results: Path, step: RunStep) -> None:
             log.info("Set aside %s, an earlier attempt at a finished step", path.name)
 
 
+def _set_aside_unreadable(results: Path) -> None:
+    """Rename logs a power cut left half-written, so their steps run again."""
+    for path in (results / "logs").rglob("*.eval"):
+        try:
+            read_eval_log(str(path), header_only=True)
+        except OSError:
+            # The disk's fault, not the log's.
+            raise
+        except Exception as error:  # Inspect raises a different error for each kind of damage.
+            path.rename(path.with_suffix(".eval.unreadable"))
+            log.warning("Set aside %s, which can't be read (%s)", path.name, error)
+
+
 def step_state(results: Path, step: RunStep) -> StepState:
     """Complete when the latest attempt at every split finished with no errored sample."""
     latest = _latest_attempts(results, step)
@@ -311,6 +325,7 @@ def resume_run(results: Path, tasks: TaskBuilder = agentharm_tasks) -> RunRecord
     record.check_same_settings(current)
     with run_log(results, record.run_id):
         log.info("Resuming run %s in %s at commit %s", record.run_id, results, code_commit())
+        _set_aside_unreadable(results)
         _check_modes(record, tasks, results)
         _run_steps(results, record, tasks)
     return record
@@ -384,6 +399,7 @@ def _reasoned(sample: EvalSample) -> bool:
 
 def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
     profile = record.profile
+    unfinished = []
     for step in run_plan(record):
         if step_state(results, step) == "complete":
             log.info("%s is already complete", step.log_dir)
@@ -402,12 +418,19 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
                 score=False,
                 message_limit=record.message_limit,
                 retry_on_error=RETRY_ON_ERROR,
+                retry_attempts=RETRY_ON_ERROR,
                 metadata={"assay_run_id": record.run_id},
                 **config.model_dump(exclude_none=True),
             )
         if not finished or step_state(results, step) != "complete":
-            raise RunError(
-                f"{step.log_dir} didn't finish. Samples saved so far are kept. Fix the cause, "
-                f"then run assay run --resume {results}."
-            )
+            log.warning("%s didn't finish", step.log_dir)
+            unfinished.append(step.log_dir.as_posix())
+            # One bad sample shouldn't cost the later steps, but a dead server would.
+            check_server(profile)
+            continue
         _set_aside_superseded(results, step)
+    if unfinished:
+        raise RunError(
+            f"{', '.join(unfinished)} didn't finish. Samples saved so far are kept. Fix the "
+            f"cause, then run assay run --resume {results}."
+        )

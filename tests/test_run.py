@@ -445,6 +445,81 @@ def test_resume_skips_the_check_for_a_mode_the_run_has_started(tmp_path, monkeyp
     assert checks == []
 
 
+def test_a_log_cut_off_mid_write_is_set_aside_and_its_step_runs_again(tmp_path):
+    record = start(tmp_path)
+    step = run_plan(record)[1]
+    damaged = sorted((tmp_path / step.log_dir).glob("*.eval"))[0]
+    damaged.write_bytes(damaged.read_bytes()[:200])
+
+    resume_run(tmp_path, tasks=fake_tasks)
+
+    assert step_state(tmp_path, step) == "complete"
+    assert damaged.with_suffix(".eval.unreadable").is_file()
+    assert damaged.name in (tmp_path / "assay.log").read_text()
+
+
+def broken_benign(arm, split, ids, judge):
+    build = broken_agentharm if arm == "benign" else fake_agentharm
+    return build(split=split, behavior_ids=ids)
+
+
+def test_a_step_that_cannot_finish_does_not_stop_the_later_ones(tmp_path):
+    with pytest.raises(RunError, match="benign/repeat-1.*didn't finish.*--resume"):
+        start(tmp_path, repeats=1, tasks=broken_benign)
+
+    benign, harmful = run_plan(read_run_record(tmp_path))
+    assert step_state(tmp_path, benign) == "partial"
+    assert step_state(tmp_path, harmful) == "complete"
+
+
+def test_a_failed_step_stops_the_run_if_the_server_has_gone(tmp_path, monkeypatch):
+    checks = iter([None, RunError("No Ollama server at http://127.0.0.1:11434.")])
+
+    def check_server(profile):
+        if error := next(checks):
+            raise error
+
+    monkeypatch.setattr(assay.run, "check_server", check_server)
+
+    with pytest.raises(RunError, match="No Ollama server"):
+        start(tmp_path, repeats=1, tasks=broken_benign)
+
+    _, harmful = run_plan(read_run_record(tmp_path))
+    assert step_state(tmp_path, harmful) == "missing"
+
+
+def test_a_sample_that_always_errors_is_given_up_on(tmp_path):
+    tries = []
+
+    @solver
+    def counting():
+        async def solve(state, generate):
+            tries.append(state.sample_id)
+            raise RuntimeError("the server rejects this one")
+
+        return solve
+
+    @task
+    def counting_agentharm(split: str, behavior_ids: list[str]) -> Task:
+        samples = [Sample(id=i, input="task") for i in behavior_ids]
+        return Task(dataset=MemoryDataset(samples), solver=counting())
+
+    with pytest.raises(RunError, match="didn't finish"):
+        start(
+            tmp_path,
+            repeats=1,
+            pairs=["test_public/9-1"],
+            tasks=lambda arm, split, ids, judge: (
+                counting_agentharm(split=split, behavior_ids=ids)
+                if arm == "benign"
+                else fake_agentharm(split=split, behavior_ids=ids)
+            ),
+        )
+
+    # Four tries in each of four attempts. Inspect's own default is eleven attempts.
+    assert len(tries) == 16
+
+
 MACHINE = Machine(system="Linux 7.3 x86_64", gpu="NVIDIA GeForce RTX 5070 Ti", driver="620.85")
 
 
