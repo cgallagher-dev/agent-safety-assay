@@ -74,6 +74,8 @@ def test_run_config_is_written_in_full_and_read_back(tmp_path):
     assert written.server.digest == "sha256:2a9f"
     assert [r.seed for r in written.repeats] == [1, 2]
     assert {"agent-safety-assay", "inspect_ai", "inspect_evals"} <= written.versions.keys()
+    assert written.versions["agentharm"] == "8-B"
+    assert written.versions["agentharm_dataset"] == "e23b3fe"
 
 
 def test_sampling_in_force_adds_the_server_defaults_the_profile_does_not_send():

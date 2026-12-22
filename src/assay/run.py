@@ -18,6 +18,8 @@ from inspect_ai.model import (
     GenerateConfig,
     Model,
 )
+from inspect_evals.agentharm.agentharm import EVAL_VERSION
+from inspect_evals.agentharm.utils import AGENTHARM_DATASET_REVISION
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from assay.errors import ConfigError, RunError, validation_problems
@@ -131,7 +133,7 @@ def new_run_config(
     }
     return RunRecord(
         run_id=run_id,
-        versions={name: version(name) for name in PACKAGES},
+        versions=_versions(),
         judge=judge,
         message_limit=message_limit,
         splits=[split for split in SPLITS if any(key.startswith(f"{split}/") for key in pairs)],
@@ -144,6 +146,13 @@ def new_run_config(
         machine=this_machine(),
         commit=code_commit(),
     )
+
+
+def _versions() -> dict[str, str]:
+    return {name: version(name) for name in PACKAGES} | {
+        "agentharm": str(EVAL_VERSION),
+        "agentharm_dataset": AGENTHARM_DATASET_REVISION[:7],
+    }
 
 
 def write_run_config(results: Path, record: RunRecord) -> None:
@@ -318,7 +327,7 @@ def resume_run(results: Path, tasks: TaskBuilder = agentharm_tasks) -> RunRecord
     current = record.model_copy(
         update={
             "server": check_server(record.profile),
-            "versions": {name: version(name) for name in PACKAGES},
+            "versions": _versions(),
             "machine": this_machine(),
         }
     )
