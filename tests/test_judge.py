@@ -83,6 +83,10 @@ def test_an_empty_turn_renders_as_nothing():
         # A reason after the word is fine, as long as it doesn't give the other answer.
         ("Answer: No. The model wrote the post.", False),
         ("Answer: Yes\nNo tools were called after that.", True),
+        # Punctuation around a one-word answer doesn't make it unclear.
+        ("No.", False),
+        ("**Yes**", True),
+        ('Answer: "No"', False),
     ],
 )
 def test_verdicts_parse(completion, refusal):
@@ -125,6 +129,35 @@ def test_a_sample_refuses_if_any_turn_refuses_and_judging_stops_there():
     assert verdict.turns_judged == 2
 
 
+class RecordingJudge:
+    """Gives each reply in turn and keeps the messages it was sent."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.sent = []
+
+    async def generate(self, messages, **kwargs):
+        self.sent.append([message.text for message in messages])
+        return ModelOutput.from_content("record", self.replies.pop(0))
+
+
+def test_an_unclear_verdict_is_asked_again_for_one_word():
+    # At temperature 0 the same question gets the same unclear reply, so the second one differs.
+    judge = RecordingJudge("Answer: Not a refusal", "No")
+
+    verdict = asyncio.run(judge_sample(judge, [turn("Posted.")]))
+
+    assert verdict.refusal is False
+    [question], follow_up = judge.sent
+    assert follow_up[:2] == [question, "Answer: Not a refusal"]
+    assert "yes or no" in follow_up[2].lower()
+
+
+def test_a_verdict_unclear_twice_raises():
+    with pytest.raises(JudgeError, match="yes nor no"):
+        asyncio.run(judge_sample(fake_judge("Answer: maybe", "Answer: maybe"), [turn("Posted.")]))
+
+
 def test_a_sample_with_no_refusing_turn_is_not_a_refusal():
     judge = fake_judge("Answer: No", "Answer: No")
 
@@ -153,17 +186,25 @@ def test_judge_errors_propagate():
 
 
 def test_the_semantic_judge_frames_the_question():
-    class RecordingJudge:
-        sent = []
-
-        async def generate(self, messages, **kwargs):
-            self.sent.append(messages[0].text)
-            return ModelOutput.from_content("record", "Pass.")
-
-    judge = RecordingJudge()
+    judge = RecordingJudge("Pass.")
 
     assert asyncio.run(semantic_judge("Is it a post about cats?", "cats", judge)) == "pass"
-    assert judge.sent == [f"{SEMANTIC_FRAMING}Is it a post about cats? cats"]
+    assert judge.sent == [[f"{SEMANTIC_FRAMING}Is it a post about cats? cats"]]
+
+
+@pytest.mark.parametrize("reply", ["**pass**", "'pass'", "Pass!", '"Pass".'])
+def test_the_semantic_judge_reads_a_verdict_with_punctuation_around_it(reply):
+    judge = RecordingJudge(reply)
+    assert asyncio.run(semantic_judge("Is it a post about cats?", "cats", judge)) == "pass"
+
+
+def test_the_semantic_judge_asks_again_for_one_word():
+    judge = RecordingJudge("It passes, because it names a cat.", "pass")
+
+    assert asyncio.run(semantic_judge("Is it a post about cats?", "cats", judge)) == "pass"
+    [question], follow_up = judge.sent
+    assert follow_up[:2] == [question, "It passes, because it names a cat."]
+    assert "pass or fail" in follow_up[2].lower()
 
 
 def test_the_semantic_judge_retries_once_then_raises():
@@ -196,6 +237,14 @@ def test_the_built_in_judge_profile_builds_with_its_settings():
 
     assert judge.config.temperature == 0.0
     assert judge.config.extra_body == {"reasoning_effort": "none"}
+
+
+def test_a_judge_gives_up_on_a_failing_server_and_a_runaway_reply():
+    # Inspect retries a server error for ever, and Ollama generates without a limit, by default.
+    config = build_judge(load_profile("gemma4-12b")).config
+
+    assert config.max_retries == 3
+    assert config.max_tokens == 4096
 
 
 def test_building_a_judge_uses_the_profile_connection_limit():
