@@ -167,6 +167,14 @@ def test_a_slow_model_gets_a_longer_request_timeout():
     assert model.api.client.timeout == 2400
 
 
+def test_only_inspect_retries_a_failed_request():
+    # The client's own two extra tries would triple every one of Inspect's.
+    for name in ("qwen3.5-4b", "qwen3.5-27b", "gemma4-12b"):
+        profile = load_profile(name).model_copy(update={"base_url": "http://127.0.0.1:9/v1"})
+
+        assert profile.connect().api.client.max_retries == 0
+
+
 def test_a_request_timeout_on_a_provider_that_cannot_take_one_is_refused():
     profile = Profile(name="mock", model="mockllm/model", request_timeout=60, modes={"off": Mode()})
 

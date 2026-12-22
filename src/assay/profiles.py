@@ -16,6 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from assay.errors import ConfigError, RunError, validation_problems
 
 BUILT_IN_DIR = Path(__file__).parent / "profiles"
+# Tries after the first for one request. Inspect has no limit of its own, and Ollama answers
+# 500 to a tool call it can't parse, which the same seed writes again every time.
+MAX_RETRIES = 3
 BUILT_IN = sorted(path.stem for path in BUILT_IN_DIR.glob("*.toml"))
 
 
@@ -82,6 +85,9 @@ class Profile(BaseModel):
             # into a task's identity, so passing it there would stop a run resuming.
             model.api.client_timeout = self.request_timeout
             model.api.initialize()
+        if hasattr(getattr(model.api, "client", None), "max_retries"):
+            # Inspect does the retrying; the client's own two would triple every try.
+            model.api.client.max_retries = 0
         return model
 
     def api_key(self) -> str | None:

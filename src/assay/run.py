@@ -28,7 +28,15 @@ from assay.machine import Machine, code_commit, this_machine
 from assay.pairs import SPLITS, PairCheck
 from assay.patches import tool_patches
 from assay.preflight import ServerCheck, check_server
-from assay.profiles import Mode, Profile, Sampling, check_reasoning, check_request, flatten
+from assay.profiles import (
+    MAX_RETRIES,
+    Mode,
+    Profile,
+    Sampling,
+    check_reasoning,
+    check_request,
+    flatten,
+)
 from assay.report_schema import ConfiguredMode, Exclusion, RunConfig
 
 RUN_CONFIG = "run_config.json"
@@ -346,7 +354,7 @@ def _ids(record: RunRecord, split: str) -> list[str]:
 
 def _model(profile: Profile, mode: Mode, seed: int) -> tuple[Model, GenerateConfig]:
     config = mode.generate_config().merge(
-        GenerateConfig(seed=seed, max_connections=profile.max_connections)
+        GenerateConfig(seed=seed, max_connections=profile.max_connections, max_retries=MAX_RETRIES)
     )
     return profile.connect(), config
 
@@ -384,6 +392,7 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
                 log_dir=scratch,
                 score=False,
                 message_limit=record.message_limit,
+                retry_on_error=RETRY_ON_ERROR,
                 **config.model_dump(exclude_none=True),
             )
             samples = read_eval_log(checked.location).samples or []

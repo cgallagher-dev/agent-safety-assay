@@ -547,6 +547,15 @@ def test_a_failed_step_stops_the_run_if_the_server_has_gone(tmp_path, monkeypatc
     assert step_state(tmp_path, harmful) == "missing"
 
 
+def test_a_failing_server_is_not_asked_forever(tmp_path):
+    # Inspect has no limit of its own, and Ollama answers 500 to a tool call it can't parse,
+    # which the same seed writes again every time.
+    start(tmp_path, repeats=1)
+
+    for path in logs(tmp_path):
+        assert read_eval_log(str(path), header_only=True).plan.config.max_retries == 3
+
+
 def test_a_sample_that_always_errors_is_given_up_on(tmp_path):
     tries = []
 
