@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+import assay.judge
 import assay.run
 from assay.cli import main
 from assay.errors import RunError
@@ -94,8 +95,35 @@ def test_an_unfinished_run_is_refused(tmp_path, monkeypatch):
     for path in (tmp_path / "b" / run_plan(record)[1].log_dir).glob("*.eval"):
         path.unlink()
 
-    with pytest.raises(RunError, match="b.*harmful/repeat-1.*--resume"):
+    with pytest.raises(RunError, match="b has no finished logs for.*harmful/repeat-1.*--resume"):
         join_runs(tmp_path / "study", [tmp_path / "a", tmp_path / "b"])
+
+
+def test_a_log_cut_off_while_copying_is_named(tmp_path, monkeypatch):
+    run_on(monkeypatch, tmp_path / "a", "a")
+    run_on(monkeypatch, tmp_path / "b", "b")
+    cut = sorted((tmp_path / "b").rglob("*.eval"))[0]
+    cut.write_bytes(cut.read_bytes()[:200])
+
+    with pytest.raises(RunError, match=f"{cut.name}.*can't be read.*copy it again"):
+        join_runs(tmp_path / "study", [tmp_path / "a", tmp_path / "b"])
+
+
+@pytest.mark.parametrize("folder", ["a", "study"])
+def test_judging_stops_if_a_step_of_the_run_has_no_logs(tmp_path, monkeypatch, capsys, folder):
+    # Without this, a repeat lost in copying would only show as "1 repeat" in the report.
+    record = run_on(monkeypatch, tmp_path / "a", "a")
+    run_on(monkeypatch, tmp_path / "b", "b")
+    join_runs(tmp_path / "study", [tmp_path / "a", tmp_path / "b"])
+    for step in run_plan(record)[2:]:
+        for path in (tmp_path / folder / step.log_dir).glob("*.eval"):
+            path.unlink()
+    monkeypatch.setattr(assay.judge, "build_judge", lambda profile: "mockllm/judge")
+
+    code = main(["judge", str(tmp_path / folder), "--judge", "gemma4-12b"])
+
+    assert code == RunError.exit_code
+    assert "logs/a-off/benign/repeat-2" in capsys.readouterr().err
 
 
 def test_one_configuration_cannot_come_from_two_runs(tmp_path, monkeypatch):

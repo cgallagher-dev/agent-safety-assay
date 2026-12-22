@@ -256,7 +256,7 @@ def _items(text: str) -> list[str]:
 
 def judge_command(args: argparse.Namespace) -> int:
     # Imported here because Inspect adds seconds to every other command.
-    from assay import grading, judge, preflight, scoring
+    from assay import grading, judge, preflight, run, scoring
     from assay.evidence import write_evidence
     from assay.profiles import load_profile
     from assay.report import read_run_config
@@ -278,7 +278,9 @@ def judge_command(args: argparse.Namespace) -> int:
             "judge. To try another, copy the results folder, change judge in the copy's "
             "run_config.json and add --rejudge."
         )
-    # A misplaced log or an unlisted error fails here, before hours of judging.
+    # A missing step, a misplaced log or an unlisted error fails here, before hours of judging.
+    for record in run.recorded_runs(args.results):
+        run.check_finished(args.results, record)
     grading.check_logs(args.results, run_config)
     server = preflight.check_server(profile)
     digest = server.digest if server else None

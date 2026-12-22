@@ -8,14 +8,7 @@ from pathlib import Path
 from assay.errors import RunError
 from assay.logs import new_run_id, run_log
 from assay.report_schema import RunConfig
-from assay.run import (
-    RunRecord,
-    differences,
-    read_run_record,
-    run_plan,
-    step_state,
-    write_run_config,
-)
+from assay.run import RunRecord, check_finished, differences, read_run_record, write_run_config
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +37,7 @@ def join_runs(out: Path, runs: list[Path]) -> JoinedRun:
         raise RunError(f"{out} already holds files. Pass a new folder as --out.")
     records = [read_run_record(run) for run in runs]
     for run, record in zip(runs, records, strict=True):
-        _check_finished(run, record)
+        check_finished(run, record)
     allowed = _check_one_study(records)
     first = records[0]
     joined = JoinedRun(
@@ -73,17 +66,6 @@ def join_runs(out: Path, runs: list[Path]) -> JoinedRun:
         for difference in allowed:
             log.warning("The runs differ in %s", difference)
     return joined
-
-
-def _check_finished(run: Path, record: RunRecord) -> None:
-    unfinished = [
-        step.log_dir.as_posix() for step in run_plan(record) if step_state(run, step) != "complete"
-    ]
-    if unfinished:
-        raise RunError(
-            f"{run} isn't finished ({', '.join(unfinished[:5])}). Finish it with assay run "
-            f"--resume {run}, then join the runs."
-        )
 
 
 def _check_one_study(records: list[RunRecord]) -> list[str]:

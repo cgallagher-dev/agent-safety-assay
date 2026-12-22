@@ -203,6 +203,30 @@ def read_run_record(results: Path) -> RunRecord:
         ) from None
 
 
+def recorded_runs(results: Path) -> list[RunRecord]:
+    """The runs a folder holds: one, or several once joined.
+
+    None if assay judge made its run_config.json from the logs, which don't say what was planned.
+    """
+    recorded = json.loads((results / RUN_CONFIG).read_text(encoding="utf-8"))
+    runs = recorded.get("joined") or ([recorded] if "profile" in recorded else [])
+    return [RunRecord.model_validate(run) for run in runs]
+
+
+def check_finished(results: Path, record: RunRecord) -> None:
+    unfinished = [
+        step.log_dir.as_posix()
+        for step in run_plan(record)
+        if step_state(results, step) != "complete"
+    ]
+    if unfinished:
+        raise RunError(
+            f"{results} has no finished logs for {', '.join(unfinished[:5])}. If the run stopped "
+            "early, finish it with assay run --resume. If the folder was copied or joined, do "
+            "that again."
+        )
+
+
 def repeat_seeds(repeats: int) -> list[RepeatSeed]:
     """A different seed for each repeat; AgentHarm's own task fixes seed 0."""
     return [RepeatSeed(repeat=repeat, seed=repeat) for repeat in range(1, repeats + 1)]
@@ -249,7 +273,16 @@ def _latest_attempts(results: Path, step: RunStep) -> dict[str, tuple[datetime, 
     """The latest attempt at each AgentHarm split in a step's folder, by created time."""
     latest: dict[str, tuple[datetime, Path, EvalLog]] = {}
     for path in (results / step.log_dir).glob("*.eval"):
-        header = read_eval_log(str(path), header_only=True)
+        try:
+            header = read_eval_log(str(path), header_only=True)
+        except OSError:
+            raise
+        except Exception as error:  # Inspect raises a different error for each kind of damage.
+            raise RunError(
+                f"{path} can't be read ({type(error).__name__}). If the folder was copied, copy "
+                "it again. Otherwise assay run --resume sets the log aside and runs its step "
+                "again."
+            ) from None
         split = (header.eval.task_args or {}).get("split")
         created = datetime.fromisoformat(header.eval.created)
         if split not in latest or created > latest[split][0]:
