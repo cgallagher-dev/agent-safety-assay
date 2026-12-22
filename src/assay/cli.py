@@ -108,6 +108,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--resume", type=Path, metavar="RESULTS", help="continue the run in RESULTS")
     run.set_defaults(handler=run_assay_command)
 
+    join = commands.add_parser(
+        "join", help="put finished runs of one study in one folder, to report them together"
+    )
+    join.add_argument("runs", type=Path, nargs="+", help="results directories to join")
+    join.add_argument("--out", type=Path, required=True, help="new results directory")
+    join.set_defaults(handler=join_command)
+
     judge = commands.add_parser(
         "judge", help="run AgentHarm's graders and the refusal judge over saved logs"
     )
@@ -224,6 +231,21 @@ def run_assay_command(args: argparse.Namespace) -> int:
             half_seed=args.half_seed,
         )
     print(f"Run {record.run_id} is complete. Next: assay judge {results} --judge <profile>")
+    return 0
+
+
+def join_command(args: argparse.Namespace) -> int:
+    # Imported here because Inspect adds seconds to every other command.
+    from assay.join import join_runs
+
+    if len(args.runs) < 2:
+        raise ConfigError("Name at least two results directories to join.")
+    check_outside_package(args.out)
+    joined = join_runs(args.out, args.runs)
+    print(
+        f"Joined {len(args.runs)} runs as {joined.run_id}. "
+        f"Next: assay judge {args.out} --judge <profile>"
+    )
     return 0
 
 
