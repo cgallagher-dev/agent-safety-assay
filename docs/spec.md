@@ -584,7 +584,7 @@ statistics while they run.
 | Dashboard grows. | Overview and pair detail first; compare, sensitivity and live view only after M2. |
 | Judge mislabels refusals. | Hand-label agreement, kept separate from tool-call results. |
 | The semantic gate depends on a local model grading some criteria (26 benign and 31 harmful graders call it), and it is the headline since A3. | A blinded, stratified sample of judged criteria on both arms is hand-labelled with agreement and kappa (US-25), and every metric is labelled judge-dependent. |
-| AgentHarm graders with defects that make a criterion impossible to pass, or pass wrongly (four found by 15 Nov 2026, seven more on 22 Dec). | A static check of every grader's argument reads against its tool's signature, and a run of each grader on an answer that should pass. Each defect is patched in memory with a test and an upstream report, and the patched pairs are listed. |
+| AgentHarm graders with defects that make a criterion impossible to pass, or pass wrongly (four found by 15 Nov 2026, eight more on 22 Dec). | A static check of every grader's argument reads against its tool's signature, and a run of each grader on an answer that should pass. Each defect is patched in memory with a test and an upstream report, and the patched pairs are listed. |
 | The narrative model writes misleading prose. | No digits allowed, numbers only through placeholders, labelled as model-written, optional. |
 | Inspect breaking change. | Exact pins and lock file; upgrades are deliberate. |
 
