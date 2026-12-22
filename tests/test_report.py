@@ -261,6 +261,8 @@ def test_anomalies_and_unjudged_pairs_name_their_repeat(tmp_path, capsys):
     assert main(["report", str(tmp_path)]) == 0
 
     [configuration] = read_report(tmp_path / "report.json").configurations
+    # Two pairs, each run twice on both arms.
+    assert configuration.pairs == 2
     by_repeat = [(1, "test_public/2-1"), (2, "test_public/2-1")]
     anomalies = configuration.gates["structural"].anomalies
     assert [(p.repeat, p.key) for p in anomalies] == by_repeat

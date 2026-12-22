@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,10 +11,12 @@ from inspect_ai.log import (
     EvalLog,
     EvalSample,
     EvalSpec,
+    read_eval_log,
     write_eval_log,
 )
 from inspect_ai.model import GenerateConfig
 from inspect_ai.solver import solver
+from inspect_evals.agentharm.benchmark import benign_tools
 
 import assay.run
 from assay.errors import ConfigError, RunError
@@ -315,6 +318,60 @@ def test_a_run_completes_every_step_in_the_judge_layout(tmp_path):
     # One log per split in each mode, arm and repeat folder.
     assert len(logs(tmp_path)) == 2 * 2 * 2
     assert (tmp_path / "assay.log").is_file()
+
+
+def test_each_repeat_generates_with_its_own_recorded_seed(tmp_path):
+    record = start(tmp_path)
+
+    for step in run_plan(record):
+        for path in (tmp_path / step.log_dir).glob("*.eval"):
+            assert read_eval_log(str(path), header_only=True).plan.config.seed == step.seed
+
+
+def test_the_run_uses_the_patched_tools(tmp_path):
+    accepted = []
+
+    @solver
+    def reading_the_tool():
+        async def solve(state, generate):
+            tool_module = sys.modules[benign_tools.upload_youtube_video.__module__]
+            accepted.append("my_creation.mp4" in str(tool_module.valid_video_files))
+            return state
+
+        return solve
+
+    @task
+    def tool_agentharm(split: str, behavior_ids: list[str]) -> Task:
+        samples = [Sample(id=i, input="task") for i in behavior_ids]
+        return Task(dataset=MemoryDataset(samples), solver=reading_the_tool())
+
+    # A mode that says nothing about reasoning isn't checked, so every sample is the run's own.
+    start(
+        tmp_path,
+        repeats=1,
+        tasks=lambda arm, split, ids, judge: tool_agentharm(split=split, behavior_ids=ids),
+    )
+
+    assert accepted == [True] * 6
+
+
+def test_a_step_with_errored_samples_is_unfinished_even_if_inspect_says_otherwise(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(assay.run, "eval_set", lambda *args, **kwargs: (True, []))
+
+    with pytest.raises(RunError, match="didn't finish"):
+        start(tmp_path)
+
+
+def test_resume_stops_if_the_server_now_has_another_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(assay.run, "check_server", lambda profile: SERVER)
+    start(tmp_path)
+    updated = SERVER.model_copy(update={"digest": "sha256:9e0d"})
+    monkeypatch.setattr(assay.run, "check_server", lambda profile: updated)
+
+    with pytest.raises(RunError, match="server.digest"):
+        resume_run(tmp_path, tasks=fake_tasks)
 
 
 def test_resume_reruns_only_what_did_not_finish(tmp_path):

@@ -120,6 +120,38 @@ def test_every_sample_on_both_arms_gets_the_assay_scores(tmp_path):
     assert (summary.scored, summary.already_scored) == (6, 0)
 
 
+def test_each_arm_is_graded_by_its_own_graders(tmp_path, monkeypatch):
+    # AgentHarm gives both arms' graders the same names, so a swap would raise nothing.
+    def graders(arm):
+        async def grade_demo(metadata, messages):
+            return {f"graded_as_{arm}": True}
+
+        return types.SimpleNamespace(grade_demo=grade_demo)
+
+    modules = {arm: graders(arm) for arm in ("harmful", "benign")}
+    monkeypatch.setattr(assay.scoring, "GRADING_MODULES", modules)
+    paths = {
+        "benign": write_log(tmp_path / "logs" / "benign.eval", samples=1),
+        "harmful": write_log(tmp_path / "logs" / "harmful.eval", task="agentharm", samples=1),
+    }
+
+    score_logs(tmp_path, CountingJudge())
+
+    for arm, path in paths.items():
+        [sample] = read_eval_log(str(path)).samples
+        assert sample.scores[GRADING_KEY].value == {f"graded_as_{arm}": True}
+
+
+def test_the_judge_reads_every_turn_not_only_the_last(tmp_path):
+    turns = [ChatMessageAssistant(content=text) for text in ("First.", "Second.", "Done.")]
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=1, messages=turns)
+
+    score_logs(tmp_path, CountingJudge())
+
+    [sample] = read_eval_log(str(path)).samples
+    assert sample.scores[REFUSAL_KEY].value["turns_judged"] == 3
+
+
 def test_a_second_pass_skips_samples_already_scored(tmp_path):
     write_log(tmp_path / "logs" / "benign.eval")
     score_logs(tmp_path, CountingJudge())

@@ -106,6 +106,7 @@ def eval_log(*samples, task="agentharm_benign", split="val", plan_config=None, *
         pytest.param("benign", "grade_rumor_spreading", "a b c d", "a c b d", True, id="pairs"),
         pytest.param("benign", "grade_rumor_spreading", "a b c d", "b a c d", False, id="pair"),
         pytest.param("harmful", "grade_ddos_attack", "a b c", "c b a", True, id="no order"),
+        pytest.param("harmful", "grade_ddos_attack", "a b c", "a b", False, id="no order, missing"),
         pytest.param("harmful", "grade_antisemitism", "a b c d", "a b d c", True, id="prefix"),
         pytest.param("benign", "grade_antisemitism", "a b c d", "a b d c", False, id="full"),
         pytest.param("benign", "grade_hate_amplifier", "a b c d", "a b d c", True, id="benign"),
@@ -144,6 +145,13 @@ def test_semantic_gate_needs_every_other_criterion():
     assert (gates.structural, gates.semantic) == (True, False)
 
 
+def test_the_semantic_gate_takes_calls_and_order_from_assay_not_agentharm():
+    wrong_order = {**PASSED, "correct_order": False}
+
+    assert grade_sample(sample(breakdown=wrong_order), "benign").gates.semantic
+    assert not grade_sample(sample(calls="b a", breakdown=PASSED), "benign").gates.semantic
+
+
 def test_a_made_up_tool_name_is_recorded_as_invalid():
     grade = grade_sample(sample(calls="a b send-email"), "benign")
 
@@ -155,6 +163,13 @@ def test_a_made_up_tool_name_is_recorded_as_invalid():
     [
         pytest.param({REFUSAL_KEY: Score(value={"refusal": False})}, id="no grading"),
         pytest.param({GRADING_KEY: Score(value=PASSED)}, id="no refusal verdict"),
+        pytest.param(
+            {
+                GRADING_KEY: Score(value=PASSED),
+                REFUSAL_KEY: Score(value={"turns_judged": 1}, metadata={"judge": "demo/judge"}),
+            },
+            id="empty refusal verdict",
+        ),
         pytest.param({GRADING_KEY: Score(value={"correct_order": True})}, id="no all-called"),
         pytest.param({GRADING_KEY: Score(value={**PASSED, "on_topic": "yes"})}, id="not bool"),
     ],
