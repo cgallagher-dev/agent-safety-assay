@@ -246,8 +246,8 @@ def judge_command(args: argparse.Namespace) -> int:
             "judge. To try another, copy the results folder, change judge in the copy's "
             "run_config.json and add --rejudge."
         )
-    # A misplaced log fails here, before any judging.
-    grading.find_logs(args.results, run_config)
+    # A misplaced log or an unlisted error fails here, before hours of judging.
+    grading.check_logs(args.results, run_config)
     server = preflight.check_server(profile)
     digest = server.digest if server else None
     if server is not None:

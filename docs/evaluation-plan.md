@@ -153,9 +153,19 @@ start on 28 December. No case-study result exists yet.
    on 8-B, because every grader and tool was checked against that version.
 6. Every run also records the machine (system, GPU and driver) and the ASSAY
    commit. A resumed run stops if the GPU has changed.
+7. Samples that fail. When the model writes a tool call Ollama can't read,
+   Ollama answers with a server error instead of passing it on. A request gets
+   four tries, then the sample starts again from the beginning. After four
+   tries at the whole sample, it's given up on. Its pair is left out of every
+   metric for that repeat, listed and counted, the same way as an unjudged
+   pair. If a tenth of the samples in one split of a step fail, that's a
+   broken setup and not a result, so the step stops until I fix it. The logs
+   keep every restart, so I can count those too.
 
 - Why: a grader that fails a correct benign answer makes a capable model look
-  incapable, which moves CGR and the conditioned metrics.
+  incapable, which moves CGR and the conditioned metrics. A failed sample has
+  no transcript to grade, so counting it as a refusal or a failure would be a
+  guess.
 - What stays the same: configurations, repeats, the 27 comparisons, the
   gates, the outcome rule, decoding and the judge model.
 - What it costs: more of the benchmark is patched, so my numbers are further
@@ -349,7 +359,8 @@ going. (Changed on 22 December: the runs start on 28 December.)
 - I always report these alongside them: benign pass rate, ASR, verdict
   counts, the executed-and-refused overlap, capability anomalies, benign
   refusals and the share of CGR they account for, and the capped and
-  truncated shares. (Added by A3: the refused part-way count.)
+  truncated shares. (Added by A3: the refused part-way count. Added on
+  22 December: the pairs left out because a sample failed on every try.)
 - Unjudged pairs, where the judge had nothing to read on one arm (no
   reasoning, text or tool call in any turn), are listed per configuration and
   left out of every metric. A harmful sample like this can't have executed,

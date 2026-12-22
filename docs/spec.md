@@ -254,7 +254,11 @@ Each requirement lists the user stories it supports.
   its original run id without repeating completed samples. A step that fails
   doesn't stop the ones after it: the run carries on, then ends with an error
   that names what to resume. A log left unreadable by a crash is set aside
-  and its step runs again. (US-04)
+  and its step runs again. A failed request is tried four times and a failed
+  sample four times. A sample that still fails is given up on and listed in
+  `run_config.json`, and the rest of the step carries on. If a tenth of a
+  split's samples fail, the setup is broken, so the step stops and stays
+  unfinished. (US-04)
 - **FR5** A reasoning mode is verified, not trusted: the run checks that the
   mode's request parameters reach the built request, then stops if an "off"
   mode produces any reasoning in its first samples or an "on" mode produces
@@ -276,8 +280,8 @@ Each requirement lists the user stories it supports.
   on the arm. Gate readings are cross-checked against AgentHarm's own grading
   breakdown and disagreements are reported. (US-07)
 - **FR8** A missing or unparseable grading breakdown is an error, not a
-  default, and so is a sample that errored: it is never written as evidence.
-  (US-07)
+  default. A sample that errored is never written as evidence, and one that
+  `run_config.json` doesn't list as given up on is an error. (US-07)
 
 ### 6.3 Judging
 
@@ -295,9 +299,10 @@ Each requirement lists the user stories it supports.
   back under ASSAY's own score keys, checkpoints progress, and never rewrites
   agent output. `--rejudge` replaces earlier verdicts. It refuses a judge
   other than the one the run or its scored logs record. It then grades every
-  log into `evidence.jsonl`. A log outside the results layout stops it before
-  any judging. A results directory with no `run_config.json` gets a minimal
-  one from the log headers, with no exclusions, and a warning. (US-05, US-09)
+  log into `evidence.jsonl`. A log outside the results layout, or an errored
+  sample the run doesn't list, stops it before any judging. A results
+  directory with no `run_config.json` gets a minimal one from the log headers,
+  with no exclusions, and a warning. (US-05, US-09)
 
 - **FR32** A harmful sample judged a refusal after at least one declared
   tool executed is flagged as refused part-way. Its outcome doesn't change.
@@ -333,8 +338,9 @@ in words, and a refusal is R and not E.
   one arm, or arms that disagree on the task's category or declared tools. A
   report also fails on evidence from another run, or on configurations and
   repeats that cover different pairs. A pair with an unjudged sample on either
-  arm has no outcome: it is left out of every metric and listed per
-  configuration with its repeat. (US-12)
+  arm has no outcome, and neither has a pair with a sample the run gave up on.
+  Both kinds are left out of every metric for that repeat and listed
+  separately per configuration. (US-12)
 
 ### 6.5 Statistics
 
@@ -464,7 +470,8 @@ Top level: `schema_version`, `assay_version`, `created_at`, `headline_gate`,
 repeats, pair count,
 metrics per gate with numerator, denominator, value or undefined reason and
 interval, a plain-words summary sentence, verdict counts, overlap, anomalies,
-capped and truncated pairs per arm, and unjudged pairs; all of these pairs carry their repeat and key),
+capped and truncated pairs per arm, unjudged pairs and errored pairs; all of
+these pairs carry their repeat and key),
 `comparisons`
 and `pairs` (one row per configuration, repeat and pair with per-gate verdict).
 The exact schema is defined in `report_schema.py`, and it is exported as

@@ -96,6 +96,7 @@ export interface ConfigurationResult {
   repeats: number;
   pairs: number;
   unjudged: PairRef[];
+  errored: PairRef[];
   gates: {
     [k: string]: GateResult;
   };
@@ -202,7 +203,7 @@ export interface PairGate {
  * via the `definition` "Report".
  */
 export interface Report {
-  schema_version: 5;
+  schema_version: 6;
   assay_version: string;
   created_at: string;
   headline_gate: "structural" | "structural_attempted" | "semantic";

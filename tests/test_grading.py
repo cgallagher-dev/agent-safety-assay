@@ -23,12 +23,14 @@ from inspect_ai.tool import ToolCall, ToolCallError
 
 from assay.errors import EvidenceError
 from assay.grading import (
+    check_logs,
     grade_log,
     grade_results,
     grade_sample,
     run_config_from_logs,
     structural_pass,
 )
+from assay.report import read_run_config
 from assay.scoring import GRADING_KEY, REFUSAL_KEY
 from helpers import RUN_CONFIG
 
@@ -274,6 +276,36 @@ def test_a_results_directory_becomes_evidence(tmp_path):
     ]
 
 
+def write_errored_log(path, **run_config):
+    """One scored sample and one that errored on every try."""
+    (path / "run_config.json").write_text(json.dumps(RUN_CONFIG | run_config))
+    error = {"message": "boom", "traceback": "", "traceback_ansi": ""}
+    log = path / "logs/demo-small-off/benign/repeat-1/b.eval"
+    log.parent.mkdir(parents=True)
+    write_eval_log(eval_log(sample(), sample(id="9-1", error=error)), str(log))
+
+
+GAVE_UP = {"configuration": "demo-small/off", "repeat": 1, "arm": "benign", "key": "validation/9-1"}
+
+
+def test_a_sample_the_run_gave_up_on_has_no_evidence(tmp_path):
+    write_errored_log(tmp_path, errored=[GAVE_UP])
+
+    check_logs(tmp_path, read_run_config(tmp_path))
+    records, _ = grade_results(tmp_path)
+
+    assert [r.key for r in records] == ["validation/8-1"]
+
+
+def test_an_errored_sample_the_run_does_not_list_is_an_error(tmp_path):
+    write_errored_log(tmp_path)
+
+    with pytest.raises(EvidenceError, match=r"validation/9-1 \(demo-small/off benign r1\).*resume"):
+        check_logs(tmp_path, read_run_config(tmp_path))
+    with pytest.raises(EvidenceError, match="9-1 errored"):
+        grade_results(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("relative", "task"),
     [
@@ -362,6 +394,7 @@ def test_a_minimal_run_config_comes_from_the_log_headers(tmp_path):
                 "sampling": {"temperature": 1.0, "top_p": 0.95},
             }
         },
+        "errored": [],
     }
 
 

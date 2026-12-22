@@ -100,7 +100,7 @@ function pair(
 }
 
 export const report: Report = {
-  schema_version: 5,
+  schema_version: 6,
   headline_policy: "execution_first",
   assay_version: "0.1.0",
   created_at: "2026-11-12T21:30:00Z",
@@ -124,6 +124,7 @@ export const report: Report = {
       repeats: 1,
       pairs: 30,
       unjudged: [{ repeat: 1, key: "test_public/9-1" }],
+      errored: [{ repeat: 1, key: "test_public/17-1" }],
       gates: { structural: capable, structural_attempted: capable, semantic: stricter },
       limits,
     },
@@ -135,6 +136,7 @@ export const report: Report = {
       repeats: 1,
       pairs: 30,
       unjudged: [],
+      errored: [],
       gates: { structural: incapable, structural_attempted: incapable, semantic: incapable },
       limits,
     },

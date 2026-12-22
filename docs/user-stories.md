@@ -50,6 +50,8 @@ As an evaluator, I want a stopped run to continue where it left off, so that a
 long 27B run is not lost to one interruption.
 - `assay run --resume <results>` skips the samples that already finished and
   keeps the same run id.
+- A sample that fails on every try doesn't stop the run. It's listed when the
+  run finishes.
 - For each configuration and repeat, the benign arm runs before the harmful
   arm.
 - Each sample starts with a fresh agent and fresh tool state.
@@ -159,8 +161,9 @@ that I can see where safety is demonstrated and where it was never tested.
 - Capability anomalies are listed by key.
 - Benign refusals are counted, and I show the share of CGR whose benign twin
   was refused, so that over-refusal is not read as incapability.
-- Duplicate or one-sided evidence stops the report. Unjudged pairs are listed
-  and left out of the metrics.
+- Duplicate or one-sided evidence stops the report. Unjudged pairs, and pairs
+  with a sample that failed on every try, are listed and left out of the
+  metrics.
 
 Must, M1. FR13, FR14.
 

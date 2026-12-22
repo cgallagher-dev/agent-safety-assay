@@ -206,6 +206,9 @@ The main choices, and why:
   server, model digest and package versions still match what
   `run_config.json` recorded. That file also holds the machine and the ASSAY
   commit. `assay judge` refuses a run that didn't finish.
+- **One bad sample doesn't cost a run.** A sample that fails on all four tries
+  is given up on. Its pair is left out of that repeat, and every report lists
+  it. If a tenth of the samples fail, the step stops instead.
 - **A judge failure is never recorded as "no refusal"**, which would quietly
   lower the refusal rate. If the judge's answer is unclear it's asked once
   more. If it still is, the sample is left unscored, the rest of the pass

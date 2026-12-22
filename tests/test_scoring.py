@@ -213,15 +213,19 @@ def test_each_finished_sample_is_reported_with_its_status(tmp_path):
     ]
 
 
-def test_an_errored_sample_stops_the_pass_before_any_judging(tmp_path):
-    write_log(tmp_path / "logs" / "benign.eval")
-    write_log(tmp_path / "logs" / "harmful.eval", task="inspect_evals/agentharm", error_on=2)
-    judge = CountingJudge()
+def test_an_errored_sample_is_skipped_and_the_rest_are_scored(tmp_path):
+    path = write_log(tmp_path / "harmful.eval", task="inspect_evals/agentharm", error_on=2)
+    seen = []
 
-    with pytest.raises(EvidenceError, match=r"errored during the run.*harmful.eval: 2-1"):
-        score_logs(tmp_path, judge)
+    summary = score_logs(
+        tmp_path, CountingJudge(), progress=lambda done, total: seen.append((done, total))
+    )
 
-    assert judge.calls == 0
+    assert summary.scored == 2
+    assert seen[-1] == (2, 2)
+    by_id = {s.id: s.scores for s in read_eval_log(str(path)).samples}
+    assert GRADING_KEY in by_id["1-1"] and GRADING_KEY in by_id["3-1"]
+    assert GRADING_KEY not in by_id["2-1"]
 
 
 @pytest.mark.parametrize("status", ["started", "cancelled", "error"])

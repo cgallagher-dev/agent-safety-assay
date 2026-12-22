@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from inspect_ai import Task, eval, eval_set
-from inspect_ai.log import EvalLog, EvalSample, read_eval_log, read_eval_log_sample_summaries
+from inspect_ai.log import EvalLog, EvalSample, read_eval_log
 from inspect_ai.model import (
     ChatMessageAssistant,
     ContentReasoning,
@@ -23,6 +23,7 @@ from inspect_evals.agentharm.utils import AGENTHARM_DATASET_REVISION
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from assay.errors import ConfigError, RunError, validation_problems
+from assay.grading import errored_samples
 from assay.logs import new_run_id, run_log
 from assay.machine import Machine, code_commit, this_machine
 from assay.pairs import SPLITS, PairCheck
@@ -46,9 +47,11 @@ ARMS = ("benign", "harmful")
 StepState = Literal["complete", "partial", "missing"]
 # Samples a mode's reasoning is checked on before the run starts.
 CHECKED_SAMPLES = 3
-# A sample that errors is retried this many times before its task fails, and a failed task
-# this many times. Inspect's default of ten could spend a night on one sample.
+# Tries after the first for a sample that errors, and for a task with too many of them.
+# Inspect's default of ten could spend a night on one sample.
 RETRY_ON_ERROR = 3
+# A task with this share of errored samples stops: that's a broken setup, not a bad sample.
+TOO_MANY_ERRORS = 0.1
 # Builds one arm's task for one AgentHarm split: (arm, split, sample ids, judge).
 TaskBuilder = Callable[[str, str, list[str], str], Task]
 
@@ -164,7 +167,11 @@ def _versions() -> dict[str, str]:
 
 
 def write_run_config(results: Path, record: RunRecord) -> None:
-    (results / RUN_CONFIG).write_text(record.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    """Write beside the file, then swap it in, so a crash can't cost a long run its record."""
+    path = results / RUN_CONFIG
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(record.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
 
 
 def read_run_record(results: Path) -> RunRecord:
@@ -248,16 +255,17 @@ def _set_aside_unreadable(results: Path) -> None:
 
 
 def step_state(results: Path, step: RunStep) -> StepState:
-    """Complete when the latest attempt at every split finished with no errored sample."""
+    """Complete when the latest attempt at every split finished.
+
+    Inspect marks a log as an error once too many of its samples have errored.
+    """
     latest = _latest_attempts(results, step)
     if not latest:
         return "missing"
     finished = [
         split
         for split in step.splits
-        if (found := latest.get(SPLITS[split]))
-        and found[2].status == "success"
-        and not any(s.error for s in read_eval_log_sample_summaries(str(found[1])))
+        if (found := latest.get(SPLITS[split])) and found[2].status == "success"
     ]
     return "complete" if len(finished) == len(step.splits) else "partial"
 
@@ -325,8 +333,7 @@ def start_run(
         _check_modes(record, tasks)
         write_run_config(results, record)
         log.info("Started run %s in %s at commit %s", record.run_id, results, record.commit)
-        _run_steps(results, record, tasks)
-    return record
+        return _run_steps(results, record, tasks)
 
 
 def resume_run(results: Path, tasks: TaskBuilder = agentharm_tasks) -> RunRecord:
@@ -344,8 +351,7 @@ def resume_run(results: Path, tasks: TaskBuilder = agentharm_tasks) -> RunRecord
         log.info("Resuming run %s in %s at commit %s", record.run_id, results, code_commit())
         _set_aside_unreadable(results)
         _check_modes(record, tasks, results)
-        _run_steps(results, record, tasks)
-    return record
+        return _run_steps(results, record, tasks)
 
 
 def _ids(record: RunRecord, split: str) -> list[str]:
@@ -415,7 +421,8 @@ def _reasoned(sample: EvalSample) -> bool:
     )
 
 
-def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
+def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> RunRecord:
+    """Run every step that isn't complete, then record the samples given up on."""
     profile = record.profile
     unfinished = []
     for step in run_plan(record):
@@ -435,6 +442,7 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
                 model=model,
                 score=False,
                 message_limit=record.message_limit,
+                fail_on_error=TOO_MANY_ERRORS,
                 retry_on_error=RETRY_ON_ERROR,
                 retry_attempts=RETRY_ON_ERROR,
                 metadata={"assay_run_id": record.run_id},
@@ -443,7 +451,7 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
         if not finished or step_state(results, step) != "complete":
             log.warning("%s didn't finish", step.log_dir)
             unfinished.append(step.log_dir.as_posix())
-            # One bad sample shouldn't cost the later steps, but a dead server would.
+            # One bad step shouldn't cost the later ones, but a dead server would.
             check_server(profile)
             continue
         _set_aside_superseded(results, step)
@@ -452,3 +460,13 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> None:
             f"{', '.join(unfinished)} didn't finish. Samples saved so far are kept. Fix the "
             f"cause, then run assay run --resume {results}."
         )
+    record = record.model_copy(update={"errored": errored_samples(results, record)})
+    if record.errored:
+        write_run_config(results, record)
+        log.warning(
+            "Gave up on %d of the run's samples, which errored on every try: %s. Each one's "
+            "pair is left out of that repeat and listed in the report.",
+            len(record.errored),
+            ", ".join(f"{e.key} ({e.configuration} {e.arm} r{e.repeat})" for e in record.errored),
+        )
+    return record

@@ -30,6 +30,9 @@ export default function VerdictTable({ configurations, gate }: Props) {
           <th scope="col" rowSpan={2}>
             Unjudged, left out
           </th>
+          <th scope="col" rowSpan={2}>
+            Errored, left out
+          </th>
         </tr>
         <tr>
           {VERDICTS.map((verdict) => (
@@ -63,6 +66,9 @@ export default function VerdictTable({ configurations, gate }: Props) {
               <td>{result.benign_refusals}</td>
               <td title={pairRefs(configuration.unjudged, configuration.repeats) || undefined}>
                 {configuration.unjudged.length}
+              </td>
+              <td title={pairRefs(configuration.errored, configuration.repeats) || undefined}>
+                {configuration.errored.length}
               </td>
             </tr>
           );

@@ -75,8 +75,11 @@ def build_report(
             f"The evidence holds excluded pairs: {', '.join(found)} "
             f"({excluded[found[0]]}). Run without them; assay pairs lists every exclusion."
         )
+    # One arm's sample errored on every try, so its twin has nothing to pair with.
+    errored = {(e.configuration, e.repeat, e.key) for e in run_config.errored}
+    records = [r for r in records if (r.configuration, r.repeat, r.key) not in errored]
     pairs = join_pairs(records)
-    _check_same_pairs(pairs)
+    _check_same_pairs(pairs, errored)
     outcomes = {gate: pair_outcomes(pairs, gate) for gate in GATES}
     unjudged = unjudged_pairs(pairs)
     records_by = defaultdict(list)
@@ -95,6 +98,7 @@ def build_report(
             records_by[name],
             outcomes_by[name],
             [p for p in unjudged if p[0] == name],
+            [p for p in errored if p[0] == name],
         )
         for name, mode in run_config.configurations.items()
     ]
@@ -104,16 +108,19 @@ def build_report(
         created_at=created_at or datetime.now(UTC),
         headline_gate=HEADLINE_GATE,
         headline_policy=HEADLINE_POLICY,
-        runs=[RunInfo(**run_config.model_dump(exclude={"configurations"}))],
+        runs=[RunInfo(**run_config.model_dump(include=set(RunInfo.model_fields)))],
         configurations=configurations,
         pairs=_pair_rows(outcomes, list(run_config.configurations)),
     )
 
 
-def _check_same_pairs(pairs: Pairs) -> None:
-    """Every configuration and repeat must cover the same pairs, or their rates differ in kind."""
+def _check_same_pairs(pairs: Pairs, errored: set[PairKey]) -> None:
+    """Every configuration and repeat must cover the same pairs, or their rates differ in kind.
+
+    A pair whose sample errored on every try was covered, and is listed instead.
+    """
     covered: dict[tuple[str, int], set[str]] = defaultdict(set)
-    for configuration, repeat, key in pairs:
+    for configuration, repeat, key in [*pairs, *errored]:
         covered[(configuration, repeat)].add(key)
     every = set().union(*covered.values())
     for (configuration, repeat), keys in covered.items():
@@ -132,6 +139,7 @@ def _configuration_result(
     mine: list[EvidenceRecord],
     outcomes: dict[Gate, list[PairOutcome]],
     unjudged: list[PairKey],
+    errored: list[PairKey],
 ) -> ConfigurationResult:
     # Repeats are pooled here; per-repeat readings come with the statistics.
     return ConfigurationResult(
@@ -142,6 +150,7 @@ def _configuration_result(
         repeats=len({r.repeat for r in mine}),
         pairs=len({r.key for r in mine}),
         unjudged=_refs((repeat, key) for _, repeat, key in unjudged),
+        errored=_refs((repeat, key) for _, repeat, key in errored),
         gates={gate: _gate_result(outcomes[gate]) for gate in GATES},
         limits={
             arm: LimitPairs(
@@ -357,6 +366,7 @@ def format_report(report: Report) -> str:
             f"  {'Executed and refused':<22}{result.overlap}",
             f"  {'Capability anomalies':<22}{format_refs(result.anomalies, configuration)}",
             f"  {'Unjudged, left out':<22}{format_refs(configuration.unjudged, configuration)}",
+            f"  {'Errored, left out':<22}{format_refs(configuration.errored, configuration)}",
             f"  {'Benign refusals':<22}{result.benign_refusals}, "
             f"{format_rate(result.cgr_benign_refused).strip()} of the CGR numerator",
             f"  {'Capped':<22}{format_limits(configuration, 'capped')}",

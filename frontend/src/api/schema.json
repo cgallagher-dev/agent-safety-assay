@@ -63,6 +63,12 @@
           },
           "type": "array"
         },
+        "errored": {
+          "items": {
+            "$ref": "#/$defs/PairRef"
+          },
+          "type": "array"
+        },
         "gates": {
           "additionalProperties": {
             "$ref": "#/$defs/GateResult"
@@ -97,6 +103,7 @@
         "repeats",
         "pairs",
         "unjudged",
+        "errored",
         "gates",
         "limits"
       ],
@@ -488,7 +495,7 @@
       "additionalProperties": false,
       "properties": {
         "schema_version": {
-          "const": 5,
+          "const": 6,
           "type": "integer"
         },
         "assay_version": {

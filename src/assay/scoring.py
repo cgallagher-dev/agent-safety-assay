@@ -66,6 +66,9 @@ def score_logs(
 ) -> PassSummary:
     """Grade and judge every unscored sample in the .eval logs under results.
 
+    A sample that errored has nothing to grade and is skipped; grading.check_logs
+    refuses one the run doesn't list.
+
     digest, if known, is the judge model's own id, kept with each verdict.
     progress, if given, is called with (samples done, total samples) before the
     first sample and after each one, skipped samples included. on_sample, if
@@ -87,21 +90,12 @@ def score_logs(
             "Finish it with assay run --resume, then run assay judge."
         )
     arms = {path: arm_of(header.eval.task, path) for path, header in headers.items()}
-    summaries = {path: read_eval_log_sample_summaries(str(path)) for path in paths}
-    errored = [
-        f"{path.relative_to(results).as_posix()}: {s.id}"
-        for path, found in summaries.items()
-        for s in found
-        if s.error is not None
-    ]
-    if errored:
-        # They have no evidence, so judging the rest would only end in an error.
-        raise EvidenceError(
-            f"These samples errored during the run, so they have no evidence: "
-            f"{', '.join(errored[:5])}. Rerun them, then run assay judge."
-        )
     summary = PassSummary()
-    total = sum(len(found) for found in summaries.values())
+    total = sum(
+        sample.error is None
+        for path in paths
+        for sample in read_eval_log_sample_summaries(str(path))
+    )
     report = progress or (lambda done, total: None)
     identity = {"judge": str(judge)} | ({"digest": digest} if digest else {})
     report(0, total)
@@ -161,6 +155,8 @@ async def _score_log(
     eval_log = read_eval_log(str(path))
     unsaved = 0
     for sample in eval_log.samples or []:
+        if sample.error is not None:
+            continue
         scores = sample.scores or {}
         if not rejudge and GRADING_KEY in scores and REFUSAL_KEY in scores:
             _check_same_judge(name, scores[REFUSAL_KEY].metadata or {}, identity)

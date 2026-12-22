@@ -71,8 +71,8 @@ Built on `rich`. Colour is dropped when output is not a terminal, when
 5. Sensitivity readings: every metric on all three gates side by side, then
    comparisons when `assay compare` output exists.
 6. Run details and exclusions, generated from `run_config.json`.
-7. Limitations: fixed text plus this run's anomalies, unjudged samples and
-   message-limit hits.
+7. Limitations: fixed text plus this run's anomalies, unjudged samples,
+   errored samples and message-limit hits.
 8. Appendix: pair keys in each verdict cell, so every count traces to its
    pairs (FR21).
 

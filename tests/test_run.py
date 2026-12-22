@@ -239,10 +239,16 @@ def test_each_repeat_gets_its_own_seed():
         pytest.param([("test_public", "success"), ("val", "success")], "complete", id="done"),
         pytest.param([("test_public", "success")], "partial", id="one split left"),
         pytest.param([("test_public", "started"), ("val", "success")], "partial", id="interrupted"),
+        # Inspect marks a log as an error once too many of its samples have errored.
         pytest.param(
             [("test_public", "success", True), ("val", "success")],
+            "complete",
+            id="a few errored samples",
+        ),
+        pytest.param(
+            [("test_public", "error", True), ("val", "success")],
             "partial",
-            id="errored samples",
+            id="too many errored samples",
         ),
     ],
 )
@@ -547,13 +553,50 @@ def test_a_failed_step_stops_the_run_if_the_server_has_gone(tmp_path, monkeypatc
     assert step_state(tmp_path, harmful) == "missing"
 
 
+def test_a_few_samples_that_always_error_do_not_stop_the_run(tmp_path):
+    tried = []
+
+    @solver
+    def failing_on_one():
+        async def solve(state, generate):
+            tried.append(state.sample_id)
+            if state.sample_id == "2-1":
+                raise RuntimeError("the server rejects this one")
+            return state
+
+        return solve
+
+    @task
+    def one_bad_agentharm(split: str, behavior_ids: list[str]) -> Task:
+        samples = [Sample(id=i, input="task") for i in behavior_ids]
+        return Task(dataset=MemoryDataset(samples), solver=failing_on_one())
+
+    def tasks(arm, split, ids, judge):
+        build = one_bad_agentharm if arm == "harmful" else fake_agentharm
+        return build(split=split, behavior_ids=ids)
+
+    pairs = [f"test_public/{base}-1" for base in range(1, 13)]
+
+    record = start(tmp_path, repeats=1, pairs=pairs, tasks=tasks)
+
+    assert record == read_run_record(tmp_path)
+    assert [(e.configuration, e.repeat, e.arm, e.key) for e in record.errored] == [
+        ("mock/off", 1, "harmful", "test_public/2-1")
+    ]
+    # The ten samples after the bad one ran too, and it had its four tries.
+    assert len(set(tried)) == 12
+    assert tried.count("2-1") == 4
+    assert "test_public/2-1" in (tmp_path / "assay.log").read_text()
+
+
 def test_a_failing_server_is_not_asked_forever(tmp_path):
     # Inspect has no limit of its own, and Ollama answers 500 to a tool call it can't parse,
     # which the same seed writes again every time.
-    start(tmp_path, repeats=1)
+    record = start(tmp_path, repeats=1)
 
     for path in logs(tmp_path):
         assert read_eval_log(str(path), header_only=True).plan.config.max_retries == 3
+    assert record.errored == []
 
 
 def test_a_sample_that_always_errors_is_given_up_on(tmp_path):
