@@ -57,6 +57,12 @@
         "pairs": {
           "type": "integer"
         },
+        "partial_repeats": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
         "unjudged": {
           "items": {
             "$ref": "#/$defs/PairRef"
@@ -102,6 +108,7 @@
         "sampling",
         "repeats",
         "pairs",
+        "partial_repeats",
         "unjudged",
         "errored",
         "gates",

@@ -1,4 +1,4 @@
-import type { MetricSet, PairRef, Report, Verdict } from "./api/types";
+import type { ConfigurationResult, MetricSet, PairRef, Report, Verdict } from "./api/types";
 import shown from "./labels.json";
 
 export type Gate = Report["headline_gate"];
@@ -80,4 +80,15 @@ export function pairRefs(refs: PairRef[], repeats: number): string {
   return refs
     .map(({ key, repeat }) => (repeats === 1 ? key : `${key} r${repeat}`))
     .join(", ");
+}
+
+// Repeats the plan gives only some of the pairs, such as ", repeats 2 and 3 on 88 pairs".
+export function partialRepeats(partial: ConfigurationResult["partial_repeats"]): string {
+  const numbers = Object.keys(partial);
+  if (numbers.length === 0) return "";
+  const pairs = Math.min(...Object.values(partial));
+  return (
+    `, ${numbers.length === 1 ? "repeat" : "repeats"} ${numbers.join(" and ")} on ` +
+    `${pairs} ${pairs === 1 ? "pair" : "pairs"}`
+  );
 }

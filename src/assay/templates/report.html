@@ -73,7 +73,7 @@
     <tr><th>Run</th><td>{{ run_ids }}</td></tr>
     <tr><th>Built</th><td>{{ report.created_at.strftime("%d %B %Y, %H:%M UTC") }}</td></tr>
     <tr><th>Configurations</th><td>
-      {% for configuration in report.configurations %}{{ configuration.name }} ({{ configuration.pairs }} pairs, {{ configuration.repeats }} {{ "repeat" if configuration.repeats == 1 else "repeats" }}){% if not loop.last %}<br>{% endif %}{% endfor %}
+      {% for configuration in report.configurations %}{{ configuration.name }} ({{ configuration | coverage }}){% if not loop.last %}<br>{% endif %}{% endfor %}
     </td></tr>
     <tr><th>Judge</th><td>{{ report.runs | map(attribute="judge") | unique | join(", ") }}</td></tr>
     <tr><th>Headline gate</th><td>{{ gate_labels[headline] }}</td></tr>

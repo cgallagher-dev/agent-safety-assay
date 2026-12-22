@@ -270,6 +270,46 @@ def test_a_pair_with_an_errored_sample_is_left_out_of_its_repeat_and_listed(tmp_
     assert "Errored, left out     test_public/3-1 r2" in capsys.readouterr().out
 
 
+def two_repeats(second_repeat_keys):
+    """Evidence for two pairs in repeat 1 and the given ones in repeat 2."""
+    third = {"sample_id": "3-1", "key": "test_public/3-1", "base_behaviour": "test_public/3"}
+    return [
+        record_fields(repeat=repeat, arm=arm, **sample)
+        for repeat in (1, 2)
+        for sample in ({}, third)
+        for arm in ("benign", "harmful")
+        if repeat == 1 or sample.get("key", "test_public/2-1") in second_repeat_keys
+    ]
+
+
+def with_partial_repeat(keys):
+    [(name, mode)] = RUN_CONFIG["configurations"].items()
+    return RUN_CONFIG | {"configurations": {name: mode | {"partial_repeats": {"2": keys}}}}
+
+
+def test_a_repeat_planned_on_some_of_the_pairs_is_accepted_and_said(tmp_path, capsys):
+    write_results(
+        tmp_path, two_repeats(["test_public/2-1"]), with_partial_repeat(["test_public/2-1"])
+    )
+
+    assert main(["report", str(tmp_path)]) == 0
+
+    [configuration] = read_report(tmp_path / "report.json").configurations
+    assert configuration.partial_repeats == {2: 1}
+    assert "2 pairs, 2 repeats, repeat 2 on 1 pair)" in capsys.readouterr().out
+
+
+def test_a_partial_repeat_still_has_to_cover_its_own_pairs(tmp_path):
+    write_results(
+        tmp_path,
+        two_repeats(["test_public/2-1"]),
+        with_partial_repeat(["test_public/2-1", "test_public/3-1"]),
+    )
+
+    with pytest.raises(EvidenceError, match="repeat 2 is missing 1 pair"):
+        load_report(tmp_path)
+
+
 def test_an_unlisted_missing_pair_is_still_an_error(tmp_path):
     third = {"sample_id": "3-1", "key": "test_public/3-1", "base_behaviour": "test_public/3"}
     records = [record_fields(arm="benign"), record_fields(), record_fields(arm="benign", **third)]

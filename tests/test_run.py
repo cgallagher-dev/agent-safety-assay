@@ -20,6 +20,7 @@ from inspect_evals.agentharm.benchmark import benign_tools
 
 import assay.run
 from assay.errors import ConfigError, RunError
+from assay.evidence import base_behaviour
 from assay.grading import find_logs
 from assay.machine import Machine
 from assay.preflight import ServerCheck
@@ -29,6 +30,7 @@ from assay.report_schema import Exclusion as ReportExclusion
 from assay.run import (
     RepeatSeed,
     choose_pairs,
+    half_of,
     new_run_config,
     read_run_record,
     repeat_seeds,
@@ -172,12 +174,12 @@ def test_the_same_settings_pass():
 
 
 def test_a_run_config_not_written_by_assay_run_cannot_be_resumed(tmp_path):
-    with pytest.raises(RunError, match="no run to resume"):
+    with pytest.raises(RunError, match="No run_config.json"):
         read_run_record(tmp_path)
 
     # The bundled demo's file is enough for a report but not for a resume.
     (tmp_path / "run_config.json").write_text('{"run_id": "20261001T0900Z-0de0"}')
-    with pytest.raises(RunError, match="can't be resumed"):
+    with pytest.raises(RunError, match="wasn't written by assay run"):
         read_run_record(tmp_path)
 
 
@@ -230,6 +232,58 @@ def test_each_repeat_gets_its_own_seed():
 
     assert len(set(seeds)) == 3
     assert [r.repeat for r in repeat_seeds(3)] == [1, 2, 3]
+
+
+HALVED = [f"test_public/{base}-{variant}" for base in range(1, 8) for variant in (1, 2)]
+
+
+def test_a_half_keeps_whole_base_behaviours_and_is_the_same_for_one_seed():
+    half = half_of(HALVED, seed=20261222)
+
+    # Four of the seven, each with both its variants, in the order they were given.
+    assert len(half) == 8
+    assert half == [key for key in HALVED if base_behaviour(key) in map(base_behaviour, half)]
+    assert half == half_of(HALVED, seed=20261222)
+    assert any(half != half_of(HALVED, seed=seed) for seed in range(5))
+
+
+def test_repeats_after_the_first_can_run_on_a_half(tmp_path):
+    ran = []
+
+    def tasks(arm, split, ids, judge):
+        ran.append((split, tuple(ids)))
+        return fake_agentharm(split=split, behavior_ids=ids)
+
+    # One validation pair. With this seed the half leaves it out.
+    pairs = [*HALVED, "validation/3-2"]
+    seed = next(s for s in range(50) if "validation/3-2" not in half_of(pairs, s))
+
+    record = start(tmp_path, repeats=3, pairs=pairs, half_seed=seed, tasks=tasks)
+
+    half = half_of(pairs, seed)
+    assert read_run_record(tmp_path).half_seed == seed
+    assert record.configurations["mock/off"].partial_repeats == {2: half, 3: half}
+    first, second = run_plan(record)[0], run_plan(record)[2]
+    assert (first.repeat, first.pairs, first.splits) == (
+        1,
+        tuple(pairs),
+        ("test_public", "validation"),
+    )
+    # AgentHarm runs every behaviour when it's given no ids, so an empty split has to go.
+    assert (second.repeat, second.pairs, second.splits) == (2, tuple(half), ("test_public",))
+    assert all(ids for _, ids in ran)
+    assert {s.id for path in (tmp_path / second.log_dir).glob("*.eval") for s in samples(path)} == {
+        key.split("/")[1] for key in half
+    }
+
+
+def test_a_half_needs_a_second_repeat(tmp_path):
+    with pytest.raises(ConfigError, match="--repeats"):
+        start(tmp_path, repeats=1, half_seed=7)
+
+
+def samples(path):
+    return read_eval_log(str(path)).samples
 
 
 @pytest.mark.parametrize(

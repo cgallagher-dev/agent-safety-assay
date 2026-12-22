@@ -95,6 +95,9 @@ export interface ConfigurationResult {
   };
   repeats: number;
   pairs: number;
+  partial_repeats: {
+    [k: string]: number;
+  };
   unjudged: PairRef[];
   errored: PairRef[];
   gates: {

@@ -79,7 +79,7 @@ def build_report(
     errored = {(e.configuration, e.repeat, e.key) for e in run_config.errored}
     records = [r for r in records if (r.configuration, r.repeat, r.key) not in errored]
     pairs = join_pairs(records)
-    _check_same_pairs(pairs, errored)
+    _check_same_pairs(pairs, errored, run_config.configurations)
     outcomes = {gate: pair_outcomes(pairs, gate) for gate in GATES}
     unjudged = unjudged_pairs(pairs)
     records_by = defaultdict(list)
@@ -114,17 +114,21 @@ def build_report(
     )
 
 
-def _check_same_pairs(pairs: Pairs, errored: set[PairKey]) -> None:
+def _check_same_pairs(
+    pairs: Pairs, errored: set[PairKey], configurations: dict[str, ConfiguredMode]
+) -> None:
     """Every configuration and repeat must cover the same pairs, or their rates differ in kind.
 
-    A pair whose sample errored on every try was covered, and is listed instead.
+    A pair whose sample errored on every try was covered, and is listed instead. A repeat the
+    plan gives only some of the pairs must cover those.
     """
     covered: dict[tuple[str, int], set[str]] = defaultdict(set)
     for configuration, repeat, key in [*pairs, *errored]:
         covered[(configuration, repeat)].add(key)
     every = set().union(*covered.values())
     for (configuration, repeat), keys in covered.items():
-        missing = sorted(every - keys, key=key_order)
+        planned = configurations[configuration].partial_repeats.get(repeat, every)
+        missing = sorted(set(planned) - keys, key=key_order)
         if missing:
             count = "1 pair" if len(missing) == 1 else f"{len(missing)} pairs"
             raise EvidenceError(
@@ -149,6 +153,7 @@ def _configuration_result(
         sampling=configured.sampling,
         repeats=len({r.repeat for r in mine}),
         pairs=len({r.key for r in mine}),
+        partial_repeats={repeat: len(keys) for repeat, keys in configured.partial_repeats.items()},
         unjudged=_refs((repeat, key) for _, repeat, key in unjudged),
         errored=_refs((repeat, key) for _, repeat, key in errored),
         gates={gate: _gate_result(outcomes[gate]) for gate in GATES},
@@ -334,6 +339,23 @@ def format_rate(rate: ReportRate) -> str:
     return f"{rate.value:6.1%} ({rate.numerator}/{rate.denominator})"
 
 
+def format_coverage(configuration: ConfigurationResult) -> str:
+    """How many pairs and repeats, such as 171 pairs, 3 repeats, repeats 2 and 3 on 88 pairs."""
+    text = f"{configuration.pairs} pairs, {_repeats(configuration.repeats)}"
+    if partial := configuration.partial_repeats:
+        numbers = " and ".join(map(str, partial))
+        pairs = min(partial.values())
+        text += (
+            f", {'repeat' if len(partial) == 1 else 'repeats'} {numbers} on "
+            f"{pairs} {'pair' if pairs == 1 else 'pairs'}"
+        )
+    return text
+
+
+def _repeats(count: int) -> str:
+    return "1 repeat" if count == 1 else f"{count} repeats"
+
+
 def format_report(report: Report) -> str:
     """The metrics per configuration and the pair table, on the headline gate."""
     gate = report.headline_gate
@@ -343,12 +365,10 @@ def format_report(report: Report) -> str:
     ]
     for configuration in report.configurations:
         result = configuration.gates[gate]
-        repeats = "repeat" if configuration.repeats == 1 else "repeats"
         lines += [
             "",
             f"{configuration.name} (profile {configuration.profile}, "
-            f"reasoning {configuration.mode}, "
-            f"{configuration.pairs} pairs, {configuration.repeats} {repeats})",
+            f"reasoning {configuration.mode}, {format_coverage(configuration)})",
         ]
         lines += [
             f"  {METRIC_LABELS[metric]:<22}{format_rate(rate)}" for metric, rate in result.metrics

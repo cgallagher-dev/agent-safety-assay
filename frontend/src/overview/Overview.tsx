@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Report } from "../api/types";
-import { type Gate, GATES, METRICS, POLICY_LABELS } from "../labels";
+import { type Gate, GATES, METRICS, partialRepeats, POLICY_LABELS } from "../labels";
 import MetricsTable from "./MetricsTable";
 import PairGrid from "./PairGrid";
 import PassVsCcAsrPlot from "./PassVsCcAsrPlot";
@@ -55,6 +55,7 @@ export default function Overview({ report }: { report: Report }) {
                 profile {configuration.profile}, reasoning {configuration.mode} ·{" "}
                 {configuration.pairs} pairs · {configuration.repeats}{" "}
                 {configuration.repeats === 1 ? "repeat" : "repeats"}
+                {partialRepeats(configuration.partial_repeats)}
               </span>
             </h2>
             <Summary result={result} />

@@ -25,6 +25,7 @@ from assay.labels import (
 from assay.outcomes import Verdict
 from assay.report import (
     GATES,
+    format_coverage,
     format_limits,
     format_rate,
     format_refs,
@@ -63,6 +64,7 @@ def render_html(report: Report) -> str:
     environment = jinja2.Environment(loader=jinja2.PackageLoader("assay"), autoescape=True)
     environment.filters["rate"] = lambda rate: format_rate(rate).strip()
     environment.filters["refs"] = format_refs
+    environment.filters["coverage"] = format_coverage
     return environment.get_template("report.html").render(
         report=report,
         gates=GATES,

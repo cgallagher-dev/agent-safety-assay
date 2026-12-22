@@ -94,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--model", help="any Inspect model by name, with its own defaults")
     run.add_argument("--modes", help="comma-separated modes (default every mode in the profile)")
     run.add_argument("--repeats", type=at_least_one, help="repeats of each mode (default 1)")
+    run.add_argument(
+        "--half-seed",
+        type=int,
+        metavar="SEED",
+        help="run the repeats after the first on a random half of the base behaviours, "
+        "chosen with this seed",
+    )
     run.add_argument("--pairs", help="comma-separated pair ids, e.g. 9-1,validation/3-2")
     run.add_argument("--judge", help="judge profile assay judge will use, recorded with the run")
     run.add_argument("--message-limit", type=at_least_one, help="messages per sample (default 20)")
@@ -181,6 +188,7 @@ def run_assay_command(args: argparse.Namespace) -> int:
             "model",
             "modes",
             "repeats",
+            "half_seed",
             "pairs",
             "judge",
             "message_limit",
@@ -213,6 +221,7 @@ def run_assay_command(args: argparse.Namespace) -> int:
             exclusions=exclusions,
             judge=load_profile(args.judge).model,
             message_limit=args.message_limit or 20,
+            half_seed=args.half_seed,
         )
     print(f"Run {record.run_id} is complete. Next: assay judge {results} --judge <profile>")
     return 0

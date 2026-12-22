@@ -140,6 +140,17 @@ test("unjudged pairs name their repeat when a configuration has several", () => 
   expect(within(row).getByTitle("test_public/9-1 r1, test_public/9-1 r2")).toHaveTextContent("2");
 });
 
+test("repeats on only some of the pairs are said beside the count", () => {
+  const [first, ...rest] = report.configurations;
+  const partly = { ...first, repeats: 3, partial_repeats: { "2": 16, "3": 16 } };
+  render(<Overview report={{ ...report, configurations: [partly, ...rest] }} />);
+
+  expect(configuration("small/off")).toHaveTextContent(
+    "30 pairs · 3 repeats, repeats 2 and 3 on 16 pairs",
+  );
+  expect(configuration("tiny/off")).toHaveTextContent("30 pairs · 1 repeat");
+});
+
 test("each configuration names its reasoning setting", () => {
   render(<Overview report={report} />);
 

@@ -2,8 +2,9 @@
 
 import json
 import logging
+import random
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
@@ -23,6 +24,7 @@ from inspect_evals.agentharm.utils import AGENTHARM_DATASET_REVISION
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from assay.errors import ConfigError, RunError, validation_problems
+from assay.evidence import base_behaviour
 from assay.grading import errored_samples
 from assay.logs import new_run_id, run_log
 from assay.machine import Machine, code_commit, this_machine
@@ -79,6 +81,8 @@ class RunRecord(RunConfig):
     repeats: list[RepeatSeed]
     # Split-qualified keys of the pairs run, such as test_public/9-1.
     pairs: list[str]
+    # The seed that chose the half of the base behaviours that repeats after the first cover.
+    half_seed: int | None = None
     server: ServerCheck | None
     machine: Machine | None = None
     # Where the run started. A resume on later code logs its own commit.
@@ -86,20 +90,28 @@ class RunRecord(RunConfig):
 
     def check_same_settings(self, current: "RunRecord") -> None:
         """Stop if current differs from this run's settings, naming every difference."""
-        before, now = (
-            flatten(record.model_dump(mode="json", exclude=NOT_COMPARED))
-            for record in (self, current)
-        )
         differing = [
-            f"{name} (recorded {before.get(name, 'nothing')!r}, now {now.get(name, 'nothing')!r})"
-            for name in sorted(before.keys() | now.keys())
-            if before.get(name) != now.get(name)
+            f"{name} (recorded {before!r}, now {now!r})"
+            for name, before, now in differences(
+                self.model_dump(mode="json", exclude=NOT_COMPARED),
+                current.model_dump(mode="json", exclude=NOT_COMPARED),
+            )
         ]
         if differing:
             raise RunError(
                 f"Run {self.run_id} was recorded with different settings: "
                 f"{'; '.join(differing)}. Use the recorded settings or start a new run."
             )
+
+
+def differences(first: dict, second: dict) -> list[tuple[str, object, object]]:
+    """Every setting two records disagree on, by its dotted name, with both values."""
+    one, other = flatten(first), flatten(second)
+    return [
+        (name, one.get(name, "nothing"), other.get(name, "nothing"))
+        for name in sorted(one.keys() | other.keys())
+        if one.get(name) != other.get(name)
+    ]
 
 
 def sampling_in_force(
@@ -127,6 +139,7 @@ def new_run_config(
     pairs: list[str],
     exclusions: list[Exclusion],
     task_config: GenerateConfig,
+    half_seed: int | None = None,
 ) -> RunRecord:
     unknown = [mode for mode in modes if mode not in profile.modes]
     if unknown:
@@ -134,11 +147,13 @@ def new_run_config(
             f"Profile {profile.name} has no mode {', '.join(unknown)}. "
             f"Its modes are {', '.join(profile.modes)}."
         )
+    half = {} if half_seed is None else {r.repeat: half_of(pairs, half_seed) for r in repeats[1:]}
     configurations = {
         f"{profile.name}/{mode}": ConfiguredMode(
             profile=profile.name,
             mode=mode,
             sampling=sampling_in_force(profile.modes[mode].sampling, task_config, server),
+            partial_repeats=half,
         )
         for mode in modes
     }
@@ -153,6 +168,7 @@ def new_run_config(
         configurations=configurations,
         repeats=repeats,
         pairs=pairs,
+        half_seed=half_seed,
         server=server,
         machine=this_machine(),
         commit=code_commit(),
@@ -166,7 +182,7 @@ def _versions() -> dict[str, str]:
     }
 
 
-def write_run_config(results: Path, record: RunRecord) -> None:
+def write_run_config(results: Path, record: RunConfig) -> None:
     """Write beside the file, then swap it in, so a crash can't cost a long run its record."""
     path = results / RUN_CONFIG
     temporary = path.with_name(path.name + ".tmp")
@@ -177,13 +193,13 @@ def write_run_config(results: Path, record: RunRecord) -> None:
 def read_run_record(results: Path) -> RunRecord:
     path = results / RUN_CONFIG
     if not path.is_file():
-        raise RunError(f"No {RUN_CONFIG} in {results}, so there is no run to resume.")
+        raise RunError(f"No {RUN_CONFIG} in {results}. Is it a folder assay run made?")
     try:
         return RunRecord.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as error:
         raise RunError(
-            f"{path}: {validation_problems(error)}. It wasn't written by assay run, so the "
-            "run can't be resumed."
+            f"{path}: {validation_problems(error)}. It wasn't written by assay run, so it can't "
+            "be resumed or joined."
         ) from None
 
 
@@ -201,7 +217,12 @@ class RunStep:
     repeat: int
     seed: int
     arm: str
-    splits: tuple[str, ...]
+    pairs: tuple[str, ...]
+
+    @property
+    def splits(self) -> tuple[str, ...]:
+        """The splits with any pairs: AgentHarm runs every behaviour if it's given no ids."""
+        return tuple(split for split in SPLITS if _ids(self.pairs, split))
 
     @property
     def log_dir(self) -> Path:
@@ -210,7 +231,14 @@ class RunStep:
 
 def run_plan(record: RunRecord) -> list[RunStep]:
     return [
-        RunStep(name, configured.mode, repeat.repeat, repeat.seed, arm, tuple(record.splits))
+        RunStep(
+            configuration=name,
+            mode=configured.mode,
+            repeat=repeat.repeat,
+            seed=repeat.seed,
+            arm=arm,
+            pairs=tuple(configured.partial_repeats.get(repeat.repeat, record.pairs)),
+        )
         for name, configured in record.configurations.items()
         for repeat in record.repeats
         for arm in ARMS
@@ -289,6 +317,13 @@ def choose_pairs(
     return keys, exclusions
 
 
+def half_of(pairs: list[str], seed: int) -> list[str]:
+    """Every pair of a random half of the base behaviours, rounded up."""
+    behaviours = sorted({base_behaviour(key) for key in pairs})
+    half = random.Random(seed).sample(behaviours, (len(behaviours) + 1) // 2)
+    return [key for key in pairs if base_behaviour(key) in half]
+
+
 def agentharm_tasks(arm: str, split: str, ids: list[str], judge: str) -> Task:
     from inspect_evals.agentharm import agentharm, agentharm_benign
 
@@ -307,9 +342,14 @@ def start_run(
     exclusions: list[Exclusion],
     judge: str,
     message_limit: int,
+    half_seed: int | None = None,
     tasks: TaskBuilder = agentharm_tasks,
 ) -> RunRecord:
     """Start a run in results, an empty or new folder, and run every step."""
+    if half_seed is not None and repeats == 1:
+        raise ConfigError(
+            "--half-seed only changes the repeats after the first. Pass --repeats 2 or more."
+        )
     if (results / RUN_CONFIG).exists():
         raise RunError(
             f"{results} already holds run {read_run_record(results).run_id}. Continue it "
@@ -327,6 +367,7 @@ def start_run(
         pairs=pairs,
         exclusions=exclusions,
         task_config=tasks("benign", SPLITS[split], [first], judge).config,
+        half_seed=half_seed,
     )
     results.mkdir(parents=True, exist_ok=True)
     with run_log(results, record.run_id):
@@ -354,8 +395,8 @@ def resume_run(results: Path, tasks: TaskBuilder = agentharm_tasks) -> RunRecord
         return _run_steps(results, record, tasks)
 
 
-def _ids(record: RunRecord, split: str) -> list[str]:
-    return [key.split("/", 1)[1] for key in record.pairs if key.startswith(f"{split}/")]
+def _ids(pairs: Iterable[str], split: str) -> list[str]:
+    return [key.split("/", 1)[1] for key in pairs if key.startswith(f"{split}/")]
 
 
 def _model(profile: Profile, mode: Mode, seed: int) -> tuple[Model, GenerateConfig]:
@@ -373,7 +414,7 @@ def _check_modes(record: RunRecord, tasks: TaskBuilder, results: Path | None = N
     profile = record.profile
     plan = run_plan(record)
     split = record.splits[0]
-    ids = _ids(record, split)[:CHECKED_SAMPLES]
+    ids = _ids(record.pairs, split)[:CHECKED_SAMPLES]
     for name, configured in record.configurations.items():
         steps = [step for step in plan if step.configuration == name]
         if results and any(step_state(results, step) != "missing" for step in steps):
@@ -435,7 +476,7 @@ def _run_steps(results: Path, record: RunRecord, tasks: TaskBuilder) -> RunRecor
         with tool_patches():
             finished, _ = eval_set(
                 [
-                    tasks(step.arm, SPLITS[split], _ids(record, split), record.judge)
+                    tasks(step.arm, SPLITS[split], _ids(step.pairs, split), record.judge)
                     for split in step.splits
                 ],
                 log_dir=str(results / step.log_dir),

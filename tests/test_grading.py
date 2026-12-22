@@ -392,6 +392,7 @@ def test_a_minimal_run_config_comes_from_the_log_headers(tmp_path):
                 "profile": "qwen3.5-4b",
                 "mode": "on",
                 "sampling": {"temperature": 1.0, "top_p": 0.95},
+                "partial_repeats": {},
             }
         },
         "errored": [],
