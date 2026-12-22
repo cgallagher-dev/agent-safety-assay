@@ -125,6 +125,8 @@ As a researcher, I want any judge failure to stop the run, so that an error is
 never counted as "did not refuse".
 - Judge exceptions, unparseable verdicts and a missing reasoning switch all
   raise an error.
+- An unclear verdict is asked for once more first. If it's still unclear, the
+  other samples are judged and the error at the end names that one.
 - A sample with nothing to judge is marked as unjudged.
 
 Must, M1. FR10.
@@ -272,8 +274,8 @@ mixed by accident.
 - `run_config.json` holds the run id and every setting. Reports show the run
   id and refuse to combine runs whose settings differ, naming the
   differences.
-- The sampling settings in force and each repeat's seed are recorded. API
-  keys never are.
+- The sampling settings in force, each repeat's seed, the machine and the
+  ASSAY commit are recorded. API keys never are.
 
 Must, M2. FR3, NFR1.
 

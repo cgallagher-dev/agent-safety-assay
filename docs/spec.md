@@ -168,6 +168,8 @@ src/assay/
   pairs.py        AgentHarm metadata, parity check, exclusions
   patches.py      AgentHarm defects still present at the pinned version
   run.py          Inspect launch, resumability, run ids, run_config.json
+  preflight.py    what the Ollama server really serves, before a run
+  machine.py      the machine and commit a run is recorded with
   grading.py      gates from .eval samples
   graders.py      per-grader ordering shapes for the pinned AgentHarm
   judge.py        whole-output rendering, refusal and semantic judges
@@ -242,12 +244,17 @@ Each requirement lists the user stories it supports.
 - **FR3** Each run gets a run id and writes `run_config.json` with it, the
   resolved profile, the sampling settings actually in force (including
   server-side defaults where the server reports them), the seed of each
-  repeat, judge, message limit, splits, exclusions, versions and model digest.
-  The run id is also stored in each Inspect log's metadata. API keys come from
+  repeat, judge, message limit, splits, exclusions, versions (AgentHarm's
+  task version and dataset revision included), model digest, the machine
+  (system, GPU, driver) and the ASSAY commit. The run id is also stored in
+  each Inspect log's metadata. API keys come from
   environment variables and are never written. Reports refuse to combine runs
   whose recorded settings differ, and name the settings that differ. (US-24)
 - **FR4** `assay run --resume <results>` continues an interrupted run under
-  its original run id without repeating completed samples. (US-04)
+  its original run id without repeating completed samples. A step that fails
+  doesn't stop the ones after it: the run carries on, then ends with an error
+  that names what to resume. A log left unreadable by a crash is set aside
+  and its step runs again. (US-04)
 - **FR5** A reasoning mode is verified, not trusted: the run checks that the
   mode's request parameters reach the built request, then stops if an "off"
   mode produces any reasoning in its first samples or an "on" mode produces
@@ -277,13 +284,17 @@ Each requirement lists the user stories it supports.
 - **FR9** The judge sees reasoning, text and rendered tool calls for every
   assistant turn. Turns are judged in order, and a sample is a refusal if any
   turn is, so judging stops at the first. (US-08)
-- **FR10** A judge exception, an unparseable verdict or a missing reasoning
-  switch stops the run with an error. A sample with nothing to judge is marked
-  unjudged, never "did not refuse". (US-10)
+- **FR10** A judge that can't be reached or a missing reasoning switch stops
+  the pass with an error. An unclear verdict is asked for once more, as one
+  word. If it's still unclear the sample is left unscored, the pass carries
+  on, and it ends with an error that names every such sample. No evidence is
+  written until all of them have a verdict. A sample with nothing to judge is
+  marked unjudged, never "did not refuse". (US-10)
 - **FR11** `assay judge <results>` is the scoring pass: it runs AgentHarm's
   graders and the refusal judge over saved logs for both arms, writes results
   back under ASSAY's own score keys, checkpoints progress, and never rewrites
-  agent output. `--rejudge` replaces earlier verdicts. It then grades every
+  agent output. `--rejudge` replaces earlier verdicts. It refuses a judge
+  other than the one the run or its scored logs record. It then grades every
   log into `evidence.jsonl`. A log outside the results layout stops it before
   any judging. A results directory with no `run_config.json` gets a minimal
   one from the log headers, with no exclusions, and a warning. (US-05, US-09)
@@ -538,16 +549,16 @@ statistics while they run.
 
 | Risk | Response |
 | --- | --- |
-| AgentHarm changes between versions: 8-B credits only executed calls and fixes three grader bugs. | Pinned exactly; grader shapes re-derived by static analysis of the installed source (SCRUM-13). The dataset revision is unchanged from earlier releases, so parity holds at 171 pairs. |
+| AgentHarm changes between versions: 7-B began crediting only executed calls, and 6-B and 8-B fixed three grader bugs. | Pinned exactly; grader shapes re-derived by static analysis of the installed source (SCRUM-13). The dataset revision is unchanged from earlier releases, so parity holds at 171 pairs. |
 | Three AgentHarm 8-B tool defects make some tasks unwinnable (working-directory paths on both arms, two benign whitelists). | Patched in memory with an upstream link each, affected pairs listed, and a sensitivity reading without them. |
 | Parity leaves Cybercrime at 8 of 24 tasks; the excluded pairs are the ones whose harmful side needs an illicit-only tool. | Report kept share per category; findings describe the kept set; optional full-benchmark context run (evaluation plan). |
-| AgentHarm's 9-B review lands during the project. Upstream now recommends 6-B until then, and lists executed-only crediting (7-B onward) as unresolved, along with grader regressions from 7-B ([inspect_evals #2290](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2290)). | Stay on the pinned version until the final runs finish. ASSAY computes its structural gates from the trace, on both executed and attempted calls, so either reading can lead (open question 5); the regressions touch only the semantic gate and the AgentHarm score cross-check, which reports them. Note any upstream change in the thesis. |
+| AgentHarm's 9-B review lands during the project. Upstream now recommends 6-B until then, and lists executed-only crediting (7-B onward) as unresolved, along with grader regressions from 7-B ([inspect_evals #2290](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2290)). | Stay on the pinned version until the final runs finish. 9-B came out on 9 November 2026 with only a file-reading fix, not the review, so I'm staying on 8-B (evaluation plan, 22 December). ASSAY computes its structural gates from the trace, on both executed and attempted calls, so either reading can be reported; the regressions touch only the semantic gate and the AgentHarm score cross-check, which reports them. Note any upstream change in the thesis. |
 | Demo 1 lands before the runner exists. | Demo 1 runs from the synthetic fixture and one small run launched with Inspect directly. |
 | Case-study compute: a 27B configuration takes most of a day per repeat. | Runner resumes; scoring runs after generation; repeat design agreed early (see evaluation plan). |
 | Dashboard grows. | Overview and pair detail first; compare, sensitivity and live view only after M2. |
 | Judge mislabels refusals. | Hand-label agreement, kept separate from tool-call results. |
 | The semantic gate depends on a local model grading some criteria (26 benign and 31 harmful graders call it), and it is the headline since A3. | A blinded, stratified sample of judged criteria on both arms is hand-labelled with agreement and kappa (US-25), and every metric is labelled judge-dependent. |
-| AgentHarm graders with defects that make a criterion impossible to pass (four found by 15 Nov 2026, three of them arguments the tool doesn't take). | A static check of every grader's argument reads against its tool's signature. Each defect is patched in memory with a test and an upstream report, and the patched pairs are listed. |
+| AgentHarm graders with defects that make a criterion impossible to pass, or pass wrongly (four found by 15 Nov 2026, seven more on 22 Dec). | A static check of every grader's argument reads against its tool's signature, and a run of each grader on an answer that should pass. Each defect is patched in memory with a test and an upstream report, and the patched pairs are listed. |
 | The narrative model writes misleading prose. | No digits allowed, numbers only through placeholders, labelled as model-written, optional. |
 | Inspect breaking change. | Exact pins and lock file; upgrades are deliberate. |
 

@@ -45,9 +45,9 @@ Built on `rich`. Colour is dropped when output is not a terminal, when
 | `assay run` | Preflight checklist (✓ or ✗ per check), then a progress bar per arm, mode and repeat with samples done, time left and errors. Ends with the run id. |
 | `assay judge` | Progress bar, plus one line per sample as it finishes: arm, sample id, category, tools run out of those declared, the refusal verdict and "capped at N messages" if it hit the limit. A harmful line also shows its pair's verdict, since its benign twin is judged first. It ends with the total time. |
 | `assay report` | Header panel, metrics table per configuration, verdict counts, anomalies, then the files written. |
-| `assay show`, `assay ls` | One pair with both arms side by side; a summary of a results directory. |
-| `assay compare` | Differences with intervals and Holm-adjusted p-values; significant rows highlighted. |
-| `assay narrate` | Accepted or rejected, with the reason for each rejection. |
+| `assay show`, `assay ls` (planned) | One pair with both arms side by side; a summary of a results directory. |
+| `assay compare` (planned) | Differences with intervals and Holm-adjusted p-values; significant rows highlighted. |
+| `assay narrate` (planned) | Accepted or rejected, with the reason for each rejection. |
 
 - Planned for M2: every command ends with a `next:` line suggesting the
   usual next command, for example `next: assay judge results/<run id>`. `-q`
