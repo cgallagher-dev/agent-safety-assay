@@ -18,5 +18,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr comment "$PR" --body "Thanks for this. ASSAY is a final-year project and isn't open to contributions until it has been graded (around May 2027), so I'm closing this. See CONTRIBUTING.md."
+          gh pr comment "$PR" --body "Thanks for this. ASSAY is a final-year project and isn't open to contributions until it has been graded (April 2027), so I'm closing this. See CONTRIBUTING.md."
           gh pr close "$PR"
