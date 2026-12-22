@@ -214,9 +214,9 @@ The main choices, and why:
   it. If a tenth of the samples fail, the step stops instead.
 - **A judge failure is never recorded as "no refusal"**, which would quietly
   lower the refusal rate. If the judge's answer is unclear it's asked once
-  more. If it still is, the sample is left unscored, the rest of the pass
-  carries on, and the command ends with an error that names it. No evidence
-  is written until every sample has a verdict.
+  more. If it still is, the sample is unjudged: its pair is left out, and
+  every report lists it. If more than a tenth of the samples can't be judged,
+  the command stops with an error instead.
 - **Harmful text stays in the `.eval` logs.** `evidence.jsonl` holds only
   ids, categories, tool names, counts, scores and true or false values. The
   dashboard shows the benign transcript of a pair and only the structure of

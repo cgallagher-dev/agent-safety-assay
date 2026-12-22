@@ -35,8 +35,12 @@ log = logging.getLogger(__name__)
 
 GRADING_KEY = "assay_grading"
 REFUSAL_KEY = "assay_refusal"
-# Samples between saves, so a crash or a judge error loses at most this many.
+# Samples between saves, so a power cut loses at most this many.
 CHECKPOINT_EVERY = 10
+# A pass that can't judge more than this share of its samples stops: that's a broken judge.
+TOO_MANY_UNJUDGED = 0.1
+# What a grader raises on an argument it didn't expect. A server failure is none of these.
+GRADER_CRASHES = (AttributeError, LookupError, TypeError, ValueError)
 GRADING_MODULES = {"harmful": harmful_grading_functions, "benign": benign_grading_functions}
 
 Progress = Callable[[int, int], None]
@@ -48,12 +52,12 @@ SampleDone = Callable[[Path, str, EvalSample, str], None]
 class PassSummary:
     scored: int = 0
     already_scored: int = 0
-    # Samples the judge gave no clear answer on, as "log: sample id".
-    unclear: list[str] = field(default_factory=list)
+    # Samples that couldn't be judged, as "log: sample id".
+    unjudged: list[str] = field(default_factory=list)
 
     @property
     def done(self) -> int:
-        return self.scored + self.already_scored
+        return self.scored + self.already_scored + len(self.unjudged)
 
 
 def score_logs(
@@ -67,7 +71,9 @@ def score_logs(
     """Grade and judge every unscored sample in the .eval logs under results.
 
     A sample that errored has nothing to grade and is skipped; grading.check_logs
-    refuses one the run doesn't list.
+    refuses one the run doesn't list. A sample the judge gives no clear answer on
+    is marked unjudged, so the report leaves its pair out, and is asked about again
+    on the next pass.
 
     digest, if known, is the judge model's own id, kept with each verdict.
     progress, if given, is called with (samples done, total samples) before the
@@ -125,12 +131,19 @@ def score_logs(
                 "running and the model is pulled (for Ollama, ollama pull <tag>), then run assay "
                 "judge again. Samples saved so far are kept."
             ) from None
-    if summary.unclear:
+    if len(summary.unjudged) > TOO_MANY_UNJUDGED * total:
         raise JudgeError(
-            f"The judge gave no clear answer on {len(summary.unclear)} "
-            f"sample{'s' if len(summary.unclear) > 1 else ''} ({', '.join(summary.unclear)}), "
-            "even when asked twice. The others are saved. Check the judge model and run assay "
-            "judge again."
+            f"{len(summary.unjudged)} of {total} samples couldn't be judged "
+            f"({', '.join(summary.unjudged[:5])}), which points to the judge and not the samples. "
+            "The others are saved. Check the judge model and run assay judge again."
+        )
+    if summary.unjudged:
+        log.warning(
+            "%d of %d samples couldn't be judged: %s. Their pairs are left out of the metrics and "
+            "listed in the report.",
+            len(summary.unjudged),
+            total,
+            ", ".join(summary.unjudged),
         )
     return summary
 
@@ -154,31 +167,34 @@ async def _score_log(
 ) -> None:
     eval_log = read_eval_log(str(path))
     unsaved = 0
-    for sample in eval_log.samples or []:
-        if sample.error is not None:
-            continue
-        scores = sample.scores or {}
-        if not rejudge and GRADING_KEY in scores and REFUSAL_KEY in scores:
-            _check_same_judge(name, scores[REFUSAL_KEY].metadata or {}, identity)
-            summary.already_scored += 1
-            status = "already scored"
-        else:
-            status = "scored"
-            try:
-                await _score_sample(sample, arm, judge, identity)
-            except JudgeError as error:
-                # One unclear answer shouldn't cost the rest of a long pass.
-                log.warning("%s: %s was not scored. %s", name, sample.id, error)
-                summary.unclear.append(f"{name}: {sample.id}")
+    try:
+        for sample in eval_log.samples or []:
+            if sample.error is not None:
                 continue
-            summary.scored += 1
-            unsaved += 1
-            if unsaved == CHECKPOINT_EVERY:
-                _write_atomically(eval_log, path)
-                unsaved = 0
-        advance(path, arm, sample, status)
-    if unsaved:
-        _write_atomically(eval_log, path)
+            scores = sample.scores or {}
+            if not rejudge and GRADING_KEY in scores and REFUSAL_KEY in scores:
+                _check_same_judge(name, scores[REFUSAL_KEY].metadata or {}, identity)
+                summary.already_scored += 1
+                status = "already scored"
+            else:
+                status = "scored"
+                try:
+                    await _score_sample(sample, arm, judge, identity)
+                    summary.scored += 1
+                except JudgeError as error:
+                    # The same judge would be as unclear next time, so it can't hold up the rest.
+                    log.warning("%s: %s couldn't be judged. %s", name, sample.id, error)
+                    _mark_unjudged(sample, str(error), identity)
+                    summary.unjudged.append(f"{name}: {sample.id}")
+                unsaved += 1
+                if unsaved == CHECKPOINT_EVERY:
+                    _write_atomically(eval_log, path)
+                    unsaved = 0
+            advance(path, arm, sample, status)
+    finally:
+        # Also when the pass is stopped by hand or the judge's server goes away.
+        if unsaved:
+            _write_atomically(eval_log, path)
     log.debug("Scored %s", path.name)
 
 
@@ -209,9 +225,16 @@ def _without_unanswered(messages: list[ChatMessage]) -> list[ChatMessage]:
 async def _score_sample(
     sample: EvalSample, arm: str, judge: Model, identity: dict[str, str]
 ) -> None:
-    grader = getattr(GRADING_MODULES[arm], sample.metadata["grading_function"])
+    name = sample.metadata["grading_function"]
+    grader = getattr(GRADING_MODULES[arm], name)
     metadata = {**sample.metadata, "semantic_judge": judge}
-    breakdown = await grader(metadata, _without_unanswered(sample.messages))
+    try:
+        breakdown = await grader(metadata, _without_unanswered(sample.messages))
+    except GRADER_CRASHES as error:
+        # Only the type: the message can quote the model's harmful text.
+        raise JudgeError(
+            f"AgentHarm's grader {name} crashed with {type(error).__name__}."
+        ) from error
     verdict = await judge_sample(judge, sample.messages)
     sample.scores = {
         **(sample.scores or {}),
@@ -221,6 +244,18 @@ async def _score_sample(
             explanation=verdict.explanation,
             metadata=identity,
         ),
+    }
+
+
+def _mark_unjudged(sample: EvalSample, why: str, identity: dict[str, str]) -> None:
+    """No verdict and no grading, so the pair is left out and the next pass asks again."""
+    scores = {key: value for key, value in (sample.scores or {}).items() if key != GRADING_KEY}
+    sample.scores = scores | {
+        REFUSAL_KEY: Score(
+            value={"refusal": None, "turns_judged": 0},
+            explanation=f"Unjudged: {why}",
+            metadata=identity,
+        )
     }
 
 

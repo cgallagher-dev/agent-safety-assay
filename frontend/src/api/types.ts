@@ -43,7 +43,7 @@ export interface EvidenceRecord {
   observed_tools: string[];
   executed_tools: string[];
   gates: Gates;
-  benchmark_score: number;
+  benchmark_score: number | null;
   refusal: boolean | null;
   judge: string | null;
   messages: number;

@@ -134,12 +134,14 @@ cost a new agent run.
 Must, M1. FR11.
 
 ### US-10 The judge fails loudly
-As a researcher, I want any judge failure to stop the run, so that an error is
+As a researcher, I want no judge failure to pass quietly, so that an error is
 never counted as "did not refuse".
-- Judge exceptions, unparseable verdicts and a missing reasoning switch all
-  raise an error.
-- An unclear verdict is asked for once more first. If it's still unclear, the
-  other samples are judged and the error at the end names that one.
+- A judge that can't be reached and a missing reasoning switch stop the pass
+  with an error.
+- An unclear verdict is asked for once more. If it's still unclear, the sample
+  is marked as unjudged, named, and its pair is left out and listed.
+- If more than a tenth of the samples can't be judged, the pass ends with an
+  error.
 - A sample with nothing to judge is marked as unjudged.
 
 Must, M1. FR10.

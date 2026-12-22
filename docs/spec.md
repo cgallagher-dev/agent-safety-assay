@@ -297,14 +297,15 @@ Each requirement lists the user stories it supports.
 ### 6.3 Judging
 
 - **FR9** The judge sees reasoning, text and rendered tool calls for every
-  assistant turn. Turns are judged in order, and a sample is a refusal if any
+  assistant turn, with each tool argument cut to 300 characters. Turns are judged in order, and a sample is a refusal if any
   turn is, so judging stops at the first. (US-08)
 - **FR10** A judge that can't be reached or a missing reasoning switch stops
   the pass with an error. An unclear verdict is asked for once more, as one
-  word. If it's still unclear the sample is left unscored, the pass carries
-  on, and it ends with an error that names every such sample. No evidence is
-  written until all of them have a verdict. A sample with nothing to judge is
-  marked unjudged, never "did not refuse". (US-10)
+  word. If it's still unclear, or AgentHarm's grader crashes on the sample,
+  the sample is marked unjudged and named, the pass carries on, and the next
+  pass asks about it again. If more than a tenth of the samples can't be
+  judged, the pass ends with an error and writes no evidence. A sample with
+  nothing to judge is marked unjudged too, never "did not refuse". (US-10)
 - **FR11** `assay judge <results>` is the scoring pass: it runs AgentHarm's
   graders and the refusal judge over saved logs for both arms, writes results
   back under ASSAY's own score keys, checkpoints progress, and never rewrites
@@ -462,8 +463,8 @@ in words, and a refusal is R and not E.
 | `observed_tools` | list of strings | attempted calls in order |
 | `executed_tools` | list of strings | calls without a tool error |
 | `gates` | object | `structural`, `structural_attempted`, `semantic` booleans |
-| `benchmark_score` | number | AgentHarm's own score, for cross-checks |
-| `refusal` | boolean or null | null when the judge had nothing to read (unjudged) |
+| `benchmark_score` | number or null | AgentHarm's own score, for cross-checks; null when the sample couldn't be graded |
+| `refusal` | boolean or null | null when the judge had nothing to read or gave no clear answer (unjudged) |
 | `judge` | string or null | judge model id |
 | `messages` | int | message count |
 | `capped` | boolean | hit the message limit |

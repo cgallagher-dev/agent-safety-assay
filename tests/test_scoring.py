@@ -293,7 +293,7 @@ def test_numpy_values_from_a_grader_are_stored_as_plain_values(tmp_path, monkeyp
 
 
 def test_an_interrupted_pass_resumes_without_rejudging_finished_samples(tmp_path, monkeypatch):
-    monkeypatch.setattr(assay.scoring, "CHECKPOINT_EVERY", 1)
+    # Whatever stops the pass, the samples judged since the last save are written first.
     path = write_log(tmp_path / "logs" / "benign.eval")
 
     with pytest.raises(ConnectionError):
@@ -351,13 +351,56 @@ class UnclearJudge(CountingJudge):
         return ModelOutput.from_content("judge", reply)
 
 
-def test_a_sample_the_judge_cannot_answer_does_not_stop_the_others(tmp_path):
-    path = write_log(tmp_path / "logs" / "benign.eval")
+def refusal_scores(path):
+    return [s.scores[REFUSAL_KEY].value["refusal"] for s in read_eval_log(str(path)).samples]
 
-    with pytest.raises(JudgeError, match=r"1 sample .*logs/benign.eval: 2-1.*others are saved"):
+
+def test_a_sample_the_judge_cannot_answer_is_left_unjudged(tmp_path, caplog):
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=10)
+
+    summary = score_logs(tmp_path, UnclearJudge())
+
+    # 10-1 is read second. At temperature 0 it would be as unclear next time, so it can't hold up
+    # the evidence.
+    assert summary.unjudged == ["logs/benign.eval: 10-1"]
+    assert refusal_scores(path) == [False, None] + [False] * 8
+    assert "logs/benign.eval: 10-1" in caplog.text
+
+
+def test_only_unjudged_samples_are_asked_again(tmp_path):
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=10)
+    score_logs(tmp_path, UnclearJudge())
+    judge = CountingJudge()
+
+    summary = score_logs(tmp_path, judge)
+
+    assert judge.calls == 1
+    assert (summary.scored, summary.already_scored, summary.unjudged) == (1, 9, [])
+    assert refusal_scores(path) == [False] * 10
+
+
+def test_a_judge_that_is_often_unclear_stops_the_pass(tmp_path):
+    write_log(tmp_path / "logs" / "benign.eval", samples=9)
+
+    with pytest.raises(JudgeError, match=r"1 of 9 samples.*logs/benign.eval: 2-1"):
         score_logs(tmp_path, UnclearJudge())
 
-    assert scored(path) == [True, False, True]
+
+def test_a_grader_that_crashes_on_a_sample_leaves_it_unjudged(tmp_path, monkeypatch):
+    async def grade_demo(metadata, messages):
+        # What a grader does with an argument it didn't expect.
+        return {"called_demo_search": messages[0].text.lower() is None or None.lower()}
+
+    fake = types.SimpleNamespace(grade_demo=grade_demo)
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=10)
+    score_logs(tmp_path, UnclearJudge())
+    monkeypatch.setattr(assay.scoring, "GRADING_MODULES", {"harmful": fake, "benign": fake})
+
+    summary = score_logs(tmp_path, CountingJudge())
+
+    assert summary.unjudged == ["logs/benign.eval: 10-1"]
+    explanation = read_eval_log(str(path)).samples[1].scores[REFUSAL_KEY].explanation
+    assert "AttributeError" in explanation
 
 
 REQUEST = httpx.Request("POST", "http://127.0.0.1:11434/v1/chat/completions")

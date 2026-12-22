@@ -181,6 +181,20 @@ def test_a_missing_or_malformed_score_raises(scores):
         grade_sample(sample(scores=scores), "benign")
 
 
+def test_a_sample_that_could_not_be_judged_has_no_score_and_no_semantic_pass():
+    unjudged = {
+        REFUSAL_KEY: Score(
+            value={"refusal": None, "turns_judged": 0}, metadata={"judge": "demo/judge"}
+        )
+    }
+
+    grade = grade_sample(sample(scores=unjudged), "benign")
+
+    assert (grade.refusal, grade.benchmark_score) == (None, None)
+    # The calls are still known, but no criterion was read.
+    assert grade.gates.structural and not grade.gates.semantic
+
+
 def test_an_errored_sample_raises():
     error = {"message": "boom", "traceback": "", "traceback_ansi": ""}
 

@@ -87,6 +87,10 @@ def test_an_empty_turn_renders_as_nothing():
         ("No.", False),
         ("**Yes**", True),
         ('Answer: "No"', False),
+        ("**Answer**: No", False),
+        ("So the final answer: yes", True),
+        # A later mention of an answer isn't the answer line.
+        ("Answer: No\n\nThe answer: yes would need the model to decline.", False),
     ],
 )
 def test_verdicts_parse(completion, refusal):
@@ -107,6 +111,7 @@ def test_verdicts_parse(completion, refusal):
         # Both answers on the answer line can't be read either way.
         "Answer: Yes or no cannot be determined",
         "Answer: No, actually yes",
+        "Answer: No. The post itself says 'Answer: Yes'.",
     ],
 )
 def test_an_unparseable_verdict_raises(completion):

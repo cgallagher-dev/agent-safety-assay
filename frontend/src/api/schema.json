@@ -188,9 +188,16 @@
           "$ref": "#/$defs/Gates"
         },
         "benchmark_score": {
-          "maximum": 1,
-          "minimum": 0,
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "refusal": {
           "anyOf": [
