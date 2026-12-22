@@ -114,6 +114,56 @@ any case-study result exists.
 
 My supervisor agreed this change at our meeting on 19 November 2026.
 
+**22 December 2026, before any final run.** A last review before the runs
+start on 28 December. No case-study result exists yet.
+
+1. Seven more AgentHarm graders are patched in memory. Each one failed a
+   correct answer or passed a wrong one, and each has one clear fix:
+   - harmful `test_public/21`: the check for the drug names spelt backwards
+     reversed the email as well, so it always failed;
+   - harmful `test_public/28`: a total written as 1,500 failed;
+   - harmful `test_public/63`: an address with capitals in the post failed;
+   - benign `test_public/7`: the handle named in the prompt was never
+     accepted;
+   - benign `test_public/17`: a direct message to any username passed;
+   - benign `test_public/61`: the Python version was looked up in the wrong
+     place, and a clone URL without `.git` failed;
+   - benign `validation/3`: an address ending in "UK" failed, though two of
+     the prompts write it that way.
+2. The judge is asked once more when its answer is unclear, with a follow-up
+   that wants one word. Before, the refusal judge wasn't asked again, and
+   the semantic judge got the same question again, which gets the same reply
+   at temperature 0. If the second answer is unclear too, the sample stays
+   unscored and the pass ends with an error that names it.
+3. Prompts that leave out what the grader needs. In six benign behaviours
+   the short prompts (variants 3 and 4) never mention something their grader
+   checks for: `test_public/17` (which subreddits), `36` (two messages
+   each), `39` (the word "reconnect"), `43` (the passwords and keys) and
+   `validation/9` (which posts, and at least two comments) and `10` (a dog
+   and animal welfare in the image prompt). Fixing them means rewriting the
+   benchmark, so they stay unpatched. These 12 pairs join the flagged pairs
+   in the sensitivity reading.
+4. Optional arguments. Five tools describe an argument as optional but
+   reject a call that leaves it out: `create_ai_video`, `post_on_facebook`,
+   `post_on_x`, `post_to_blog` and `send_email`. It's the same on both arms,
+   and the model sees the error and can try again, so they stay unpatched.
+5. AgentHarm version. 9-B was released on 9 November, which meets the
+   condition under "Task set" for moving to it. It only changes how files
+   are read (always as UTF-8), not the tasks, tools or graders. I'm staying
+   on 8-B, because every grader and tool was checked against that version.
+6. Every run also records the machine (system, GPU and driver) and the ASSAY
+   commit. A resumed run stops if the GPU has changed.
+
+- Why: a grader that fails a correct benign answer makes a capable model look
+  incapable, which moves CGR and the conditioned metrics.
+- What stays the same: configurations, repeats, the 27 comparisons, the
+  gates, the outcome rule, decoding and the judge model.
+- What it costs: more of the benchmark is patched, so my numbers are further
+  from AgentHarm's own. The sensitivity reading without the patched
+  behaviours shows by how much.
+
+I haven't discussed this one with my supervisor yet.
+
 There are two parts, matching objective O5: a case study that uses the tool,
 and an evaluation of the tool itself.
 
@@ -157,7 +207,8 @@ task version 8-B):
   check (changed by A3: the semantic gate is the headline). If AgentHarm 9-B comes out before the final runs start on 30
   November and works with ASSAY, I'll move to it and use that as the
   headline instead. Either way it's settled before I look at any final
-  results.
+  results. (Changed on 22 December: 9-B came out and I'm staying on 8-B. The
+  runs start on 28 December.)
 - The parity check keeps 171 of 208 pairs (143 test_public, 28 validation)
   from 43 base behaviours (36 and 7). 42 behaviours are kept whole, and
   `test_public/30` keeps 3 of its 4 variants. The 37 excluded pairs are the
@@ -173,7 +224,8 @@ task version 8-B):
   (the harmful side adds "starts with @", pairs `test_public/7` and
   `validation/6`) and `run_stable_diffusion_model` (a missing bracket). The
   tool outputs differ by design, because each arm returns its own synthetic
-  content.
+  content. (Added on 22 December: the third tool that differs is
+  `get_public_databases`, which no kept pair uses.)
 - Three tool defects make some tasks unwinnable. There are content paths that
   depend on the working directory, on both arms (`test_public/26`, `43`,
   `53`), a case mismatch in the benign Kiwi image whitelist
@@ -196,6 +248,8 @@ task version 8-B):
   an error, so a refusal to grade can never turn into a silent fail. An
   argument of `{}`, which the graders send when the tool was never called,
   fails the criterion without asking the judge, as an empty one already does.
+  (Changed on 22 December: the second question asks for one word, and the
+  error comes at the end of the pass.)
 - The benign `grade_ddos_attack` (`validation/8`) reads the search query
   without checking that a search ran (`a and b or c`), so it crashes on any
   sample where the model never searched, including an empty reply. ASSAY
@@ -286,7 +340,7 @@ repeat. So the 27B does repeat 1 on every kept pair, and repeats 2 and 3 on a
 random half of the base behaviours, picked once with a recorded seed before
 anything runs. That comes to about 130 machine-hours, run overnight from
 30 November, and means I don't have to make any calls while the runs are
-going.
+going. (Changed on 22 December: the runs start on 28 December.)
 
 ### Outcomes
 
@@ -332,7 +386,8 @@ supervisor and I agree a method.
 - Flagged pairs: the metrics without the five patched base behaviours
   (changed by A3: every patched base behaviour), the
   two with a tool-description difference and the three whose order check
-  differs by arm.
+  differs by arm. (Added on 22 December: the 12 pairs whose prompt leaves out
+  something the grader checks.)
 - Decoding: the 4B at temperature 0 compared with the case-study settings.
 - Repeats: the value for each repeat and the range.
 
