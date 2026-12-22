@@ -42,7 +42,7 @@ Built on `rich`. Colour is dropped when output is not a terminal, when
 | Command | Shows |
 | --- | --- |
 | `assay pairs` | Kept and excluded counts, exclusion reasons, kept share per category. |
-| `assay run` | Preflight checklist (✓ or ✗ per check), then a progress bar per arm, mode and repeat with samples done, time left and errors. Ends with the run id. |
+| `assay run` | One line per step (mode, repeat and arm) as it starts, with Inspect's own progress display for the samples. A failed preflight check stops it with an error. Ends with the run id and the next command. |
 | `assay join` | The new run id and the next command. What differs between the runs goes in `assay.log`. |
 | `assay judge` | Progress bar, plus one line per sample as it finishes: arm, sample id, category, tools run out of those declared, the refusal verdict and "capped at N messages" if it hit the limit. A harmful line also shows its pair's verdict, since its benign twin is judged first. It ends with the total time. |
 | `assay report` | Header panel, metrics table per configuration, verdict counts, anomalies, then the files written. |

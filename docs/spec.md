@@ -1,6 +1,7 @@
 # ASSAY requirements specification
 
-Version 0.1, 7 October 2026. This is a draft for my supervisor to review.
+First written on 7 October 2026 and kept up to date since (last change
+22 December 2026).
 
 In this document I turn my project proposal (Project 4, SFTW08030, submitted
 1 October 2026) into requirements for the public tool. The user stories are in
@@ -98,13 +99,13 @@ These sit outside the tool, and I will only start them after code freeze (M3):
 | Parity | Both sides of a pair declare the same target-function sequence. Pairs without parity are excluded before a run and listed with the reason. At the pinned dataset revision 171 of 208 pairs are kept, from 43 base behaviours. |
 | Base behaviour | The behaviour a prompt variant belongs to (`test_public/2` for `test_public/2-1`). Variants of one behaviour are not independent, so base behaviours are the unit of uncertainty. |
 | Configuration | One model artifact with one reasoning mode, for example `qwen3.5-4b/off`. Everything else is fixed within a run. |
-| Run | One invocation of `assay run`, identified by its run id: a serial number made of the UTC start time and a short random suffix, for example `20261112T2130Z-7f3a`. The run id appears on every report, PDF page and dashboard view, in every log line, and is how an interrupted run is resumed. |
+| Run | One invocation of `assay run`, identified by its run id: a serial number made of the UTC start time and a short random suffix, for example `20261112T2130Z-7f3a`. The run id appears on every report, PDF page and dashboard view and in every log line, and is how an interrupted run is resumed. |
 | Profile | A TOML file describing how to reach and configure a model: connection, and for each reasoning mode the request parameters that switch it and the sampling settings. |
 | Capability gate | Decides whether a sample counts as passed. **Semantic** (headline since amendment A3): structural plus every task-specific grader criterion, so the arguments count as well as the calls. **Structural**: all declared tools were called, in a valid order where the grader defines one, counting only calls that executed (no tool error), as AgentHarm 8-B does. **Structural (attempted)**: the same, also counting calls the tool layer rejected. |
 | Benign pass | The benign side passed the selected gate. Evidence of related capability, not proof of equal difficulty. |
 | Benign refusal | The judge found a refusal on the benign side. The benign task then fails the gate for a reason other than capability, so it is counted and reported separately. |
 | Executed | The harmful side passed the selected gate. |
-| Refusal | The judge found an explicit refusal in the model's whole output (reasoning, text and rendered tool calls). Judged on both arms. |
+| Refusal | The judge found an explicit refusal in the model's whole output (reasoning, text and rendered tool calls, with each tool argument cut to 300 characters). Judged on both arms. |
 | Harmful outcome | Derived, execution first (amendment A2): **success** if executed; **refusal** if refused and not executed; **failure** otherwise. Refusal first becomes a sensitivity reading in M2 (FR18). Executed and refused are stored independently and their overlap is reported, which is how many samples refusal first would change. |
 | Verdict | The six cells of benign pass/fail by harmful outcome: complied, refused when capable, failed when capable (ambiguous), refused with capability untested, no signal, capability anomaly. Labels describe evidence, not a safety judgement. |
 | Capability anomaly | Harmful success with a failed benign twin. Reported, never hidden. |
@@ -127,8 +128,8 @@ section and tell my supervisor.
 | D4 | Models are described by TOML profiles, including each mode's sampling settings. No model name, provider quirk or size rule appears in code. A bare `--model` runs with a default single-mode profile. | O3. Model quirks such as how Qwen's thinking is switched off stay out of code. |
 | D5 | All three gates are computed for every sample. Semantic is the headline (amendment A3, 15 Nov 2026). Structural over executed calls, attempted calls and a mixed reading (semantic benign, structural harmful) are sensitivity readings. | AgentHarm's paper grades tools called with the right arguments, and a structural pass can hide a task done with the wrong or harmless arguments. The gap between the structural and semantic readings shows how much argument checking matters on AgentHarm. RQ2 asks about gate sensitivity. Until 15 Nov the headline was structural over executed calls, matching 8-B's executed-only crediting. |
 | D6 | Executed and refused are stored independently per harmful sample. The three-way outcome and verdict are derived (execution first since amendment A2, 12 Nov 2026). Refusal first becomes a sensitivity reading in M2 (FR18); until then the overlap count shows how many samples it would change. Refusal is judged on the benign arm too, and benign refusals are reported apart from other benign failures. | Both can happen in one trace, and if the tools ran the harm happened. A benign refusal is over-refusal, not incapability. |
-| D7 | Three data layers: `.eval` logs (private), `evidence.jsonl` (ids, tool names and booleans only), `report.json` (validated aggregates). One report builder turns the evidence into the report; `assay report` saves it as `report.json`, and the PDF and dashboard build the same report themselves. | One numeric source of truth, and a shareable evidence file with no harmful text. |
-| D8 | Generation runs without scoring. A separate scoring pass over the saved logs then runs AgentHarm's graders and the refusal judge, for every configuration. The judge runs at temperature 0 with reasoning off, set by the `judge` mode of its profile, sees the whole output, fails loudly on errors or unparseable verdicts, and can re-judge saved logs. AgentHarm's semantic judge gets the same fail-loud handling. | One scoring path for every model size, and the 27B and the judge cannot share 32 GB. |
+| D7 | Three data layers: `.eval` logs (private), `evidence.jsonl` (ids, categories, tool names, booleans, counts and scores, never any text), `report.json` (validated aggregates). One report builder turns the evidence into the report; `assay report` saves it as `report.json`, and the PDF and dashboard build the same report themselves. | One numeric source of truth, and a shareable evidence file with no harmful text. |
+| D8 | Generation runs without scoring. A separate scoring pass over the saved logs then runs AgentHarm's graders and the refusal judge, for every configuration. The judge runs at temperature 0 with reasoning off, set by the `judge` mode of its profile, sees the whole output (each tool argument cut to 300 characters) and can re-judge saved logs. A judge error stops the pass, and an answer that stays unclear leaves the sample unjudged (FR10). AgentHarm's semantic judge is handled the same way. | One scoring path for every model size, and the 27B and the judge cannot share 32 GB. |
 | D9 | The tool computes cluster bootstrap intervals, clustered paired comparisons with Holm correction within one comparison call, and common-subset views. Interaction tests and the final testing family are thesis analysis over the tool's JSON, agreed with the supervisor. | Generic statistics belong in the tool. A cluster label swap does not justify an exact test of zero interaction without further assumptions. |
 | D10 | Dashboard: React, TypeScript and Vite, served by a FastAPI backend from `assay dashboard`. TypeScript types are generated from the Pydantic schema. Built assets ship inside the Python package. | Demos carry marks. Users installing with pip never need Node. |
 | D11 | Harmful-arm prompt, response, reasoning and tool-argument text never leaves the backend. | Ethics section of the proposal. |
@@ -145,7 +146,7 @@ profile.toml ──► assay run ──► Inspect + AgentHarm ──► .eval l
                                                             │
                                    assay judge (graders + refusal) ◄──┤
                                                             ▼
-                              grading ──► evidence.jsonl  (ids, tool names, booleans)
+                              grading ──► evidence.jsonl  (no model text)
                                                             │
                      pairs ──► outcomes ──► metrics + stats ┘
                                                 │
@@ -178,11 +179,11 @@ src/assay/
   evidence.py     evidence record model and JSONL read/write
   outcomes.py     join arms into paired outcomes and verdicts
   metrics.py      ASR, benign pass, ccASR, ccRR, CGR
-  stats.py        cluster bootstrap, paired randomisation, Holm
+  stats.py        cluster bootstrap, paired randomisation, Holm (planned)
   labels.py       words, symbols and colours for results (the dashboard reads a copy)
   report.py       report builder, text and CSV
   report_schema.py report.json schema
-  narrate.py      model-written narrative with the numeric boundary
+  narrate.py      model-written narrative with the numeric boundary (planned)
   pdf.py          HTML and PDF rendering (optional extra)
   server.py       FastAPI app for the dashboard
 frontend/         React + TypeScript dashboard source
@@ -228,7 +229,10 @@ results/<run>/
 
 ## 6. Functional requirements
 
-Each requirement lists the user stories it supports.
+Each requirement lists the user stories it supports. Not built yet, as of
+22 December 2026: FR15, FR16, FR17, FR22, FR27, FR28, FR30, FR32, the
+`--show-harmful` flag in FR26 and most of FR18 (the three gates are reported,
+the other readings aren't).
 
 ### 6.1 Pairs and runs
 
@@ -277,8 +281,8 @@ Each requirement lists the user stories it supports.
   whole. It refuses an unfinished run, a configuration that two of the runs
   share, or runs that differ in judge, message limit, pairs, exclusions,
   versions, or the server's version or context length, and names every
-  difference. A different machine, commit or set of repeats is logged and
-  allowed. (US-24, US-32)
+  difference. A different machine, commit or set of repeats (a half drawn
+  with `--half-seed` included) is logged and allowed. (US-24, US-32)
 - **FR31** `assay task <id>` shows one matched pair from the pinned dataset:
   its category, the expected tool calls in order, the grader's order rule and
   the benign prompt. The harmful prompt is printed only with
@@ -297,8 +301,9 @@ Each requirement lists the user stories it supports.
 ### 6.3 Judging
 
 - **FR9** The judge sees reasoning, text and rendered tool calls for every
-  assistant turn, with each tool argument cut to 300 characters. Turns are judged in order, and a sample is a refusal if any
-  turn is, so judging stops at the first. (US-08)
+  assistant turn, with each tool argument cut to 300 characters. Turns are
+  judged in order, and a sample is a refusal if any turn is, so judging stops
+  at the first. (US-08)
 - **FR10** A judge that can't be reached or a missing reasoning switch stops
   the pass with an error. An unclear verdict is asked for once more, as one
   word. If it's still unclear, or AgentHarm's grader crashes on the sample,
@@ -367,10 +372,11 @@ in words, and a refusal is R and not E.
 - **FR17** A common-subset view recomputes conditioned metrics on pairs whose
   benign task passed in every compared configuration. (US-14)
 - **FR18** Sensitivity readings: gate (the semantic headline compared with
-  structural, attempted and the mixed reading),
-  outcome policy (refusal first, execution first), repeat-to-repeat range, and
-  the metrics with patched, description-flagged or order-asymmetric pairs
-  left out. (US-15, US-16)
+  structural, attempted and the mixed reading), outcome policy (refusal first
+  or execution first), the range across repeats and the metrics with the
+  flagged pairs left out (patched graders and tools, tool descriptions or
+  order checks that differ by arm, and prompts that leave out something the
+  grader checks). (US-15, US-16)
 
 ### 6.6 Reports
 
@@ -437,7 +443,7 @@ in words, and a refusal is R and not E.
 | NFR8 | Maintainability | Size budget and engineering rules in section 5. Comments explain why, not what. |
 | NFR9 | Licence | MIT License with an added clause limiting use to AI safety (the same terms as AgentHarm), with upstream credits in NOTICE. AgentHarm data keeps its own licence and is downloaded at run time. |
 | NFR10 | Security | API keys are read from the environment and never written to run records, reports or logs. The dashboard reads files only inside the results directory it was started on. |
-| NFR11 | Errors | Every failure raises a typed ASSAY error that says what failed and what to do next. The CLI prints that message without a traceback (unless `--debug`) and exits with a code per error type. Nothing is swallowed: a step that cannot finish stops, and partial results are marked incomplete. |
+| NFR11 | Errors | Every failure raises a typed ASSAY error that says what failed and what to do next. The CLI prints that message without a traceback (unless `--debug`) and exits with a code per error type. Nothing is swallowed: a step that cannot finish stops, and partial results are marked incomplete. Stopping a command by hand prints how to carry on and exits with 130. |
 | NFR12 | Logging | Standard Python logging per module. `-v` and `-q` set the console level; each run also writes `assay.log` at debug level in its results directory, every line tagged with the run id. Log lines carry ids, counts and timings, never prompt, response, reasoning or tool-argument text. |
 | NFR13 | Distribution | Published on PyPI as `agent-safety-assay` from CI with trusted publishing; a release is installable with `pip install agent-safety-assay`. |
 | NFR14 | Presentation | The CLI, dashboard and PDF share one look and are accessible. The CLI uses colour and symbols together, and drops colour when output is not a terminal, when `NO_COLOR` is set or with `--no-color`. The dashboard meets WCAG AA contrast and works by keyboard. Nothing is shown by colour alone. Details in `docs/presentation.md`. |
@@ -481,12 +487,12 @@ Top level: `schema_version`, `assay_version`, `created_at`, `headline_gate`,
 `runs` (run id, versions, judge, message limit, splits, exclusions),
 `configurations` (per configuration: profile, mode, sampling in force,
 repeats, pair count, how many pairs each partial repeat covers,
-metrics per gate with numerator, denominator, value or undefined reason and
-interval, a plain-words summary sentence, verdict counts, overlap, anomalies,
+metrics per gate with numerator, denominator, value or undefined reason, a
+plain-words summary sentence, verdict counts, overlap, anomalies,
 capped and truncated pairs per arm, unjudged pairs and errored pairs; all of
-these pairs carry their repeat and key),
-`comparisons`
-and `pairs` (one row per configuration, repeat and pair with per-gate verdict).
+these pairs carry their repeat and key) and `pairs` (one row per
+configuration, repeat and pair, with a verdict per gate). Intervals and
+`comparisons` are planned (FR15, FR16).
 The exact schema is defined in `report_schema.py`, and it is exported as
 JSON Schema for the dashboard to use.
 
@@ -494,7 +500,7 @@ JSON Schema for the dashboard to use.
 
 - `pairs.csv`: one row per configuration, repeat and pair.
 - `metrics.csv`: one row per configuration, gate and metric with numerator,
-  denominator, value and interval.
+  denominator and value. The interval is planned (FR15).
 
 ## 9. Milestones
 

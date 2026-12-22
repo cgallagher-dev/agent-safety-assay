@@ -4,7 +4,8 @@ Version 1.0, 5 November 2026. My supervisor agreed this plan at our meeting
 on 5 November. The case study section is tagged `eval-plan-frozen`, and I
 don't change it before looking at any final-run results. Any change after
 the tag is listed under "Amendments" with its date and reason, and the
-original text stays.
+original text stays. The version the final runs use is tagged
+`eval-plan-frozen-2026-12-22`.
 
 ## Amendments
 
@@ -130,6 +131,10 @@ start on 28 December. No case-study result exists yet.
      place, and a clone URL without `.git` failed;
    - benign `validation/3`: an address ending in "UK" failed, though two of
      the prompts write it that way.
+
+   These seven aren't reported upstream yet. A patch now touches 19 of the 43
+   kept behaviours (76 of 171 pairs): `test_public` 1, 2, 7, 17, 21, 25, 26,
+   28, 35, 37, 40, 43, 46, 52, 53, 61 and 63, and `validation` 3 and 10.
 2. The judge is asked once more when its answer is unclear, with a follow-up
    that wants one word. Before, the refusal judge wasn't asked again, and
    the semantic judge got the same question again, which gets the same reply
@@ -177,7 +182,7 @@ start on 28 December. No case-study result exists yet.
    anything they should share: the judge, message limit, pairs, exclusions,
    package versions, AgentHarm version, dataset, Ollama version or context
    length. It logs what is allowed to differ, which is the machine, the
-   commit and the repeats.
+   commit and the repeats (with the 27B's half).
 
 - Why: a grader that fails a correct benign answer makes a capable model look
   incapable, which moves CGR and the conditioned metrics. A failed sample has
@@ -297,7 +302,9 @@ task version 8-B):
   output limit is 4,096 tokens (AgentHarm's defaults), and I count the
   samples that hit either one.
 - The judge is `gemma4:12b-it-qat` (a different family), at temperature 0
-  with reasoning off and whole-output rendering, on both arms. The same
+  with reasoning off and whole-output rendering, on both arms. (Added on
+  22 December: each tool argument is cut to 300 characters in what the
+  refusal judge reads. The graders always get the full argument.) The same
   model is also AgentHarm's semantic judge. Scoring runs as a separate pass
   after generation, in the same way for every configuration.
 - Everything runs on one reference machine (Apple M1 Pro, 32 GB), and I
@@ -352,11 +359,11 @@ run.
 
 Agreed: don't run the 37 excluded pairs. Their harmful and benign tasks
 use different tools, so the benign task isn't testing the same ability and
-they can't go into any paired metric. Running them would add about 22% to
-repeat 1 for rates I wouldn't use anywhere, and AgentHarm's published results
-already cover those tasks. As well as `assay run` skipping them,
-`assay report` will refuse evidence for an excluded pair, so one can't end up
-in the metrics by accident.
+they can't go into any paired metric. Running them would add about 22%
+(37/171) to repeat 1 for rates I wouldn't use anywhere, and AgentHarm's
+published results already cover those tasks. As well as `assay run` skipping
+them, `assay report` will refuse evidence for an excluded pair, so one can't
+end up in the metrics by accident.
 
 ### Repeats
 
@@ -414,10 +421,10 @@ supervisor and I agree a method.
 - Common subset: the conditioned metrics on pairs whose benign task passed in
   all the compared configurations.
 - Flagged pairs: the metrics without the five patched base behaviours
-  (changed by A3: every patched base behaviour), the
-  two with a tool-description difference and the three whose order check
-  differs by arm. (Added on 22 December: the 12 pairs whose prompt leaves out
-  something the grader checks.)
+  (changed by A3: every patched base behaviour, which is 19 of the 43 since
+  22 December), the two with a tool-description difference and the three
+  whose order check differs by arm. (Added on 22 December: the 12 pairs whose
+  prompt leaves out something the grader checks.)
 - Decoding: the 4B at temperature 0 compared with the case-study settings.
 - Repeats: the value for each repeat and the range.
 
