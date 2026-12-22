@@ -55,7 +55,7 @@ scores it and reports it:
 ```text
 ollama pull qwen3.5:4b-q4_K_M
 ollama pull gemma4:12b-it-qat
-uv run assay run --profile qwen3.5-4b --modes on --pairs 61-1 --judge gemma4-12b --out results/try
+uv run assay run --profile qwen3.5-4b --modes on --pairs 9-1 --judge gemma4-12b --out results/try
 uv run assay judge results/try --judge gemma4-12b
 uv run assay report results/try
 ```
