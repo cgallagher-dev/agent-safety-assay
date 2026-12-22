@@ -91,7 +91,9 @@ on this work and was shaped by it:
 - **AgentBoundary** (Yang et al., 2026,
   [arXiv:2609.33658](https://arxiv.org/abs/2609.33658)). Varies apparent risk
   and permission separately on the same workflow, to tell over-refusal from
-  ordinary task failure.
+  ordinary task failure. Its smallest model, SmolLM3-3B, completes 4.6% of
+  the risky-looking tasks it's allowed to do and still blocks 78.7% of the
+  ones it isn't (1,000 task families).
 - **TACT-Bench** (Rad et al., 2026,
   [arXiv:2611.31756](https://arxiv.org/abs/2611.31756)). The closest to
   ASSAY. Its Paired Selective Trustworthiness (PST) gives a refusal credit in
@@ -119,8 +121,8 @@ here:
 - **It uses AgentHarm.** People already quote AgentHarm scores. ASSAY
   re-reads the same tasks, asked directly, instead of adding a new benchmark.
 - **It's for small local models.** The case study compares 4B, 9B and 27B of
-  one family with reasoning on and off, where failing for lack of capability
-  is most likely.
+  one family with reasoning on and off, so size isn't mixed up with training.
+  Small models are where failing for lack of capability is most likely.
 - **The graders are checked too.** Some of AgentHarm's graders fail a correct
   answer or pass a wrong one. The ones found so far that have one clear fix
   are patched in memory and listed in `src/assay/patches.py`.
