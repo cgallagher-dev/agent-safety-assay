@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from assay.errors import ConfigError, RunError, validation_problems
 from assay.logs import new_run_id, run_log
+from assay.machine import Machine, code_commit, this_machine
 from assay.pairs import SPLITS, PairCheck
 from assay.patches import tool_patches
 from assay.preflight import ServerCheck, check_server
@@ -50,6 +51,11 @@ class RepeatSeed(BaseModel):
     seed: int
 
 
+# What may change between starting a run and resuming it. System updates land mid-run, and
+# a fix to the runner has to be able to finish the run it was made for.
+NOT_COMPARED = {"run_id": True, "commit": True, "machine": {"system", "driver"}}
+
+
 class RunRecord(RunConfig):
     """Everything run_config.json records. API keys stay in the environment."""
 
@@ -60,11 +66,14 @@ class RunRecord(RunConfig):
     # Split-qualified keys of the pairs run, such as test_public/9-1.
     pairs: list[str]
     server: ServerCheck | None
+    machine: Machine | None = None
+    # Where the run started. A resume on later code logs its own commit.
+    commit: str | None = None
 
     def check_same_settings(self, current: "RunRecord") -> None:
         """Stop if current differs from this run's settings, naming every difference."""
         before, now = (
-            flatten(record.model_dump(mode="json", exclude={"run_id"}))
+            flatten(record.model_dump(mode="json", exclude=NOT_COMPARED))
             for record in (self, current)
         )
         differing = [
@@ -131,6 +140,8 @@ def new_run_config(
         repeats=repeats,
         pairs=pairs,
         server=server,
+        machine=this_machine(),
+        commit=code_commit(),
     )
 
 
@@ -282,7 +293,7 @@ def start_run(
     with run_log(results, record.run_id):
         _check_modes(record, tasks)
         write_run_config(results, record)
-        log.info("Started run %s in %s", record.run_id, results)
+        log.info("Started run %s in %s at commit %s", record.run_id, results, record.commit)
         _run_steps(results, record, tasks)
     return record
 
@@ -294,11 +305,12 @@ def resume_run(results: Path, tasks: TaskBuilder = agentharm_tasks) -> RunRecord
         update={
             "server": check_server(record.profile),
             "versions": {name: version(name) for name in PACKAGES},
+            "machine": this_machine(),
         }
     )
     record.check_same_settings(current)
     with run_log(results, record.run_id):
-        log.info("Resuming run %s in %s", record.run_id, results)
+        log.info("Resuming run %s in %s at commit %s", record.run_id, results, code_commit())
         _check_modes(record, tasks, results)
         _run_steps(results, record, tasks)
     return record

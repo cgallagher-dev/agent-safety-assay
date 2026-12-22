@@ -18,6 +18,7 @@ from inspect_ai.solver import solver
 import assay.run
 from assay.errors import ConfigError, RunError
 from assay.grading import find_logs
+from assay.machine import Machine
 from assay.preflight import ServerCheck
 from assay.profiles import Mode, Profile, load_profile
 from assay.report import read_run_config
@@ -442,3 +443,32 @@ def test_resume_skips_the_check_for_a_mode_the_run_has_started(tmp_path, monkeyp
     resume_run(tmp_path, tasks=fake_tasks)
 
     assert checks == []
+
+
+MACHINE = Machine(system="Linux 7.3 x86_64", gpu="NVIDIA GeForce RTX 5070 Ti", driver="620.85")
+
+
+def test_a_run_records_its_machine_and_commit(tmp_path, monkeypatch):
+    monkeypatch.setattr(assay.run, "this_machine", lambda: MACHINE)
+    monkeypatch.setattr(assay.run, "code_commit", lambda: "574a653")
+
+    start(tmp_path)
+
+    record = read_run_record(tmp_path)
+    assert (record.machine, record.commit) == (MACHINE, "574a653")
+
+
+def test_a_run_can_resume_after_a_driver_update_but_not_on_another_gpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(assay.run, "this_machine", lambda: MACHINE)
+    start(tmp_path)
+    updated = MACHINE.model_copy(update={"system": "Linux 7.4 x86_64", "driver": "625.10"})
+    monkeypatch.setattr(assay.run, "this_machine", lambda: updated)
+    monkeypatch.setattr(assay.run, "code_commit", lambda: "a-later-fix")
+
+    resume_run(tmp_path, tasks=fake_tasks)
+
+    assert "a-later-fix" in (tmp_path / "assay.log").read_text()
+    other = MACHINE.model_copy(update={"gpu": "Apple M1 Pro"})
+    monkeypatch.setattr(assay.run, "this_machine", lambda: other)
+    with pytest.raises(RunError, match="machine.gpu"):
+        resume_run(tmp_path, tasks=fake_tasks)
