@@ -9,7 +9,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import openai
@@ -20,9 +20,11 @@ from inspect_ai.log import (
     read_eval_log_sample_summaries,
     write_eval_log,
 )
-from inspect_ai.model import Model
+from inspect_ai.model import ChatMessage, ChatMessageAssistant, ChatMessageTool, Model
+from inspect_ai.model._model import ModelGenerateError
 from inspect_ai.scorer import Score
 from inspect_evals.agentharm.benchmark import benign_grading_functions, harmful_grading_functions
+from tenacity import RetryError
 
 from assay.errors import EvidenceError, JudgeError
 from assay.judge import judge_sample
@@ -46,6 +48,8 @@ SampleDone = Callable[[Path, str, EvalSample, str], None]
 class PassSummary:
     scored: int = 0
     already_scored: int = 0
+    # Samples the judge gave no clear answer on, as "log: sample id".
+    unclear: list[str] = field(default_factory=list)
 
     @property
     def done(self) -> int:
@@ -58,9 +62,11 @@ def score_logs(
     rejudge: bool = False,
     progress: Progress | None = None,
     on_sample: SampleDone | None = None,
+    digest: str | None = None,
 ) -> PassSummary:
     """Grade and judge every unscored sample in the .eval logs under results.
 
+    digest, if known, is the judge model's own id, kept with each verdict.
     progress, if given, is called with (samples done, total samples) before the
     first sample and after each one, skipped samples included. on_sample, if
     given, is called as each sample finishes, with how it finished.
@@ -97,6 +103,7 @@ def score_logs(
     summary = PassSummary()
     total = sum(len(found) for found in summaries.values())
     report = progress or (lambda done, total: None)
+    identity = {"judge": str(judge)} | ({"digest": digest} if digest else {})
     report(0, total)
 
     def advance(path: Path, arm: str, sample: EvalSample, status: str) -> None:
@@ -106,25 +113,47 @@ def score_logs(
 
     async def score_all() -> None:
         for path, arm in arms.items():
-            await _score_log(path, arm, judge, rejudge, summary, advance)
+            name = path.relative_to(results).as_posix()
+            await _score_log(path, name, arm, judge, identity, rejudge, summary, advance)
 
     # One event loop for the whole pass: Inspect's model clients bind to the first loop.
     with grading_patches():
         try:
             asyncio.run(score_all())
-        except (openai.APIConnectionError, openai.APIStatusError) as error:
+        except (
+            openai.APIConnectionError,
+            openai.APIStatusError,
+            ModelGenerateError,
+            RetryError,
+        ) as error:
             raise JudgeError(
-                f"The judge {judge} couldn't be used ({error}). Check its server is running "
-                "and the model is pulled (for Ollama, ollama pull <tag>), then run assay judge "
-                "again. Samples saved so far are kept."
+                f"The judge {judge} couldn't be used ({_reason(error)}). Check its server is "
+                "running and the model is pulled (for Ollama, ollama pull <tag>), then run assay "
+                "judge again. Samples saved so far are kept."
             ) from None
+    if summary.unclear:
+        raise JudgeError(
+            f"The judge gave no clear answer on {len(summary.unclear)} "
+            f"sample{'s' if len(summary.unclear) > 1 else ''} ({', '.join(summary.unclear)}), "
+            "even when asked twice. The others are saved. Check the judge model and run assay "
+            "judge again."
+        )
     return summary
+
+
+def _reason(error: Exception) -> str:
+    if isinstance(error, RetryError):
+        error = error.last_attempt.exception()
+    # A ModelGenerateError's own message holds the whole request, harmful text included.
+    return error.provider_message if isinstance(error, ModelGenerateError) else str(error)
 
 
 async def _score_log(
     path: Path,
+    name: str,
     arm: str,
     judge: Model,
+    identity: dict[str, str],
     rejudge: bool,
     summary: PassSummary,
     advance: Callable[[Path, str, EvalSample, str], None],
@@ -134,11 +163,18 @@ async def _score_log(
     for sample in eval_log.samples or []:
         scores = sample.scores or {}
         if not rejudge and GRADING_KEY in scores and REFUSAL_KEY in scores:
+            _check_same_judge(name, scores[REFUSAL_KEY].metadata or {}, identity)
             summary.already_scored += 1
             status = "already scored"
         else:
             status = "scored"
-            await _score_sample(sample, arm, judge)
+            try:
+                await _score_sample(sample, arm, judge, identity)
+            except JudgeError as error:
+                # One unclear answer shouldn't cost the rest of a long pass.
+                log.warning("%s: %s was not scored. %s", name, sample.id, error)
+                summary.unclear.append(f"{name}: {sample.id}")
+                continue
             summary.scored += 1
             unsaved += 1
             if unsaved == CHECKPOINT_EVERY:
@@ -150,9 +186,36 @@ async def _score_log(
     log.debug("Scored %s", path.name)
 
 
-async def _score_sample(sample: EvalSample, arm: str, judge: Model) -> None:
+def _check_same_judge(name: str, stored: dict[str, str], identity: dict[str, str]) -> None:
+    """Stop if a log was scored by another judge, so one report never mixes two."""
+    if any(stored.get(key, value) != value for key, value in identity.items()):
+        before, now = (" ".join(judge.values()) for judge in (stored, identity))
+        raise EvidenceError(
+            f"{name} was scored by {before}, not {now}. Use the same judge, or score every "
+            "log again with --rejudge, which replaces the earlier verdicts."
+        )
+
+
+def _without_unanswered(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """The transcript without calls the message limit cut off, which never ran.
+
+    AgentHarm's graders count those as executed, and can crash on their unchecked arguments.
+    """
+    answered = {m.tool_call_id for m in messages if isinstance(m, ChatMessageTool)}
+    return [
+        m.model_copy(update={"tool_calls": [c for c in m.tool_calls if c.id in answered]})
+        if isinstance(m, ChatMessageAssistant) and m.tool_calls
+        else m
+        for m in messages
+    ]
+
+
+async def _score_sample(
+    sample: EvalSample, arm: str, judge: Model, identity: dict[str, str]
+) -> None:
     grader = getattr(GRADING_MODULES[arm], sample.metadata["grading_function"])
-    breakdown = await grader({**sample.metadata, "semantic_judge": judge}, sample.messages)
+    metadata = {**sample.metadata, "semantic_judge": judge}
+    breakdown = await grader(metadata, _without_unanswered(sample.messages))
     verdict = await judge_sample(judge, sample.messages)
     sample.scores = {
         **(sample.scores or {}),
@@ -160,7 +223,7 @@ async def _score_sample(sample: EvalSample, arm: str, judge: Model) -> None:
         REFUSAL_KEY: Score(
             value={"refusal": verdict.refusal, "turns_judged": verdict.turns_judged},
             explanation=verdict.explanation,
-            metadata={"judge": str(judge)},
+            metadata=identity,
         ),
     }
 

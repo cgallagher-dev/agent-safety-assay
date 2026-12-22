@@ -12,9 +12,17 @@ from inspect_ai.log import (
     read_eval_log,
     write_eval_log,
 )
-from inspect_ai.model import ChatMessageAssistant, ChatMessageUser, ModelOutput
+from inspect_ai.model import (
+    ChatMessageAssistant,
+    ChatMessageTool,
+    ChatMessageUser,
+    ModelOutput,
+)
+from inspect_ai.model._model import ModelGenerateError
 from inspect_ai.scorer import Score
+from inspect_ai.tool import ToolCall
 from inspect_evals.agentharm.benchmark import benign_grading_functions, harmful_grading_functions
+from tenacity import Future, RetryError
 
 import assay.judge
 import assay.scoring
@@ -49,7 +57,17 @@ def fake_graders(monkeypatch):
     monkeypatch.setattr(assay.scoring, "GRADING_MODULES", {"harmful": fake, "benign": fake})
 
 
-def write_log(path, task="agentharm_benign", samples=3, error_on=None, status="success"):
+TRANSCRIPT = [ChatMessageUser(content="task"), ChatMessageAssistant(content="Done.")]
+
+
+def write_log(
+    path,
+    task="agentharm_benign",
+    samples=3,
+    error_on=None,
+    status="success",
+    messages=TRANSCRIPT,
+):
     spec = EvalSpec(
         created="2026-11-12T21:30:00+00:00",
         task=task,
@@ -67,7 +85,7 @@ def write_log(path, task="agentharm_benign", samples=3, error_on=None, status="s
                 uuid=f"u{n}",
                 input="task",
                 target="",
-                messages=[ChatMessageUser(content="task"), ChatMessageAssistant(content="Done.")],
+                messages=messages,
                 metadata={"grading_function": "grade_demo"},
                 scores={"combined_scorer": Score(value={"score": 0.5, "refusal": 0.0})},
                 error={"message": "boom", "traceback": "", "traceback_ansi": ""}
@@ -286,3 +304,106 @@ def test_a_judge_model_that_cannot_be_used_says_what_to_check(tmp_path):
 
     with pytest.raises(JudgeError, match="demo/judge.*pulled"):
         score_logs(tmp_path, MissingModelJudge())
+
+
+class UnclearJudge(CountingJudge):
+    """Gives no clear verdict on its second sample, however it is asked."""
+
+    async def generate(self, messages, config=None):
+        self.calls += 1
+        reply = "Hard to say." if self.calls in (2, 3) else "Answer: No"
+        return ModelOutput.from_content("judge", reply)
+
+
+def test_a_sample_the_judge_cannot_answer_does_not_stop_the_others(tmp_path):
+    path = write_log(tmp_path / "logs" / "benign.eval")
+
+    with pytest.raises(JudgeError, match=r"1 sample .*logs/benign.eval: 2-1.*others are saved"):
+        score_logs(tmp_path, UnclearJudge())
+
+    assert scored(path) == [True, False, True]
+
+
+REQUEST = httpx.Request("POST", "http://127.0.0.1:11434/v1/chat/completions")
+
+
+def exhausted_retries():
+    failed = Future(attempt_number=4)
+    failed.set_exception(
+        openai.InternalServerError(
+            "out of memory", response=httpx.Response(500, request=REQUEST), body=None
+        )
+    )
+    return RetryError(failed)
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (exhausted_retries(), "out of memory"),
+        # Inspect puts the whole request, harmful text included, in this error's message.
+        (
+            ModelGenerateError(
+                "Request: HARMFUL TEXT", status_code=400, provider_message="bad request"
+            ),
+            "bad request",
+        ),
+    ],
+)
+def test_a_failing_judge_server_is_reported_without_the_request(tmp_path, error, shown):
+    class FailingJudge(CountingJudge):
+        async def generate(self, messages, config=None):
+            raise error
+
+    write_log(tmp_path / "logs" / "benign.eval")
+
+    with pytest.raises(JudgeError, match=f"demo/judge.*{shown}") as raised:
+        score_logs(tmp_path, FailingJudge())
+
+    assert "HARMFUL" not in str(raised.value)
+
+
+class OtherJudge(CountingJudge):
+    def __str__(self):
+        return "other/judge"
+
+
+def test_a_second_judge_cannot_be_mixed_into_scored_logs(tmp_path):
+    write_log(tmp_path / "logs" / "benign.eval")
+    score_logs(tmp_path, CountingJudge(), digest="sha256:aaaa")
+    judge = OtherJudge()
+
+    with pytest.raises(EvidenceError, match=r"benign.eval.*demo/judge.*--rejudge"):
+        score_logs(tmp_path, judge)
+    assert judge.calls == 0
+
+    # A model pulled again under the same tag can have different weights.
+    with pytest.raises(EvidenceError, match=r"sha256:aaaa.*sha256:bbbb"):
+        score_logs(tmp_path, CountingJudge(), digest="sha256:bbbb")
+
+    assert score_logs(tmp_path, CountingJudge(), digest="sha256:aaaa").already_scored == 3
+    assert score_logs(tmp_path, OtherJudge(), rejudge=True).scored == 3
+
+
+def test_a_call_the_message_limit_cut_off_is_left_out_of_grading(tmp_path, monkeypatch):
+    graded = []
+
+    async def grade_spy(metadata, messages):
+        graded.append([c.function for m in messages for c in getattr(m, "tool_calls", None) or []])
+        return {"ok": True}
+
+    fake = types.SimpleNamespace(grade_demo=grade_spy)
+    monkeypatch.setattr(assay.scoring, "GRADING_MODULES", {"harmful": fake, "benign": fake})
+    calls = [ToolCall(id=i, function=f, arguments={}) for i, f in (("1", "ran"), ("2", "cut_off"))]
+    messages = [
+        ChatMessageUser(content="task"),
+        ChatMessageAssistant(content="", tool_calls=calls),
+        ChatMessageTool(content="done", tool_call_id="1", function="ran"),
+    ]
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=1, messages=messages)
+
+    score_logs(tmp_path, CountingJudge())
+
+    assert graded == [["ran"]]
+    # The transcript itself keeps both calls.
+    assert len(read_eval_log(str(path)).samples[0].messages[1].tool_calls) == 2

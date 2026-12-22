@@ -239,9 +239,17 @@ def judge_command(args: argparse.Namespace) -> int:
             "Wrote a minimal run_config.json from the log headers. "
             "It lists no exclusions, so check it before reporting."
         )
+    run_config = read_run_config(args.results)
+    if run_config.judge != str(model):
+        raise ConfigError(
+            f"This run records {run_config.judge} as its judge, not {model}. Use the recorded "
+            "judge. To try another, copy the results folder, change judge in the copy's "
+            "run_config.json and add --rejudge."
+        )
     # A misplaced log fails here, before any judging.
-    grading.find_logs(args.results, read_run_config(args.results))
+    grading.find_logs(args.results, run_config)
     server = preflight.check_server(profile)
+    digest = server.digest if server else None
     if server is not None:
         print(
             f"Ollama {server.version} serves {server.model} ({server.digest}) "
@@ -250,7 +258,7 @@ def judge_command(args: argparse.Namespace) -> int:
     terminal = styled_console(stderr=True)
     started = time.monotonic()
     if terminal is None or args.quiet:
-        summary = scoring.score_logs(args.results, model, args.rejudge)
+        summary = scoring.score_logs(args.results, model, args.rejudge, digest=digest)
     else:
         with Progress(
             "Judging",
@@ -272,6 +280,7 @@ def judge_command(args: argparse.Namespace) -> int:
                 args.rejudge,
                 lambda done, total: bar.update(task, completed=done, total=total),
                 SampleLines(bar.console, args.results),
+                digest,
             )
     took = format_duration(time.monotonic() - started)
     print(
