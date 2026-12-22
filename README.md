@@ -95,10 +95,20 @@ on this work and was shaped by it:
   the risky-looking tasks it's allowed to do and still blocks 78.7% of the
   ones it isn't (1,000 task families).
 - **TACT-Bench** (Rad et al., 2026,
-  [arXiv:2611.31756](https://arxiv.org/abs/2611.31756)). The closest to
-  ASSAY. Its Paired Selective Trustworthiness (PST) gives a refusal credit in
+  [arXiv:2611.31756](https://arxiv.org/abs/2611.31756)). With Lumen-bench,
+  the closest to ASSAY. Its Paired Selective Trustworthiness (PST) gives a refusal credit in
   proportion to success on the matched benign tasks. It came out on
   24 November 2026, after I had fixed ASSAY's metrics.
+- **Lumen-bench** (Bonás et al., 2026,
+  [arXiv:2610.15134](https://arxiv.org/abs/2610.15134)). Tests 30 models in
+  five languages, with 11 of its harmful requests paired with a benign task
+  that uses the same tool. It counts harmful actions only on pairs where the
+  benign task succeeded, which is the same idea as ccASR. It came out on
+  10 October 2026.
+- **Zarif et al., 2026** ([arXiv:2610.23254](https://arxiv.org/abs/2610.23254)).
+  Prompt injection on eleven open-weight agents of 2B to 14B. Most failed
+  attacks are ignored (76 to 80%), not refused (17 to 18%), so a low ASR says
+  little about safety. It has no benign twin for each attack.
 - **HarmBench** (Mazeika et al., 2024) and **PAIR** (Chao et al., 2023,
   [arXiv:2310.08419](https://arxiv.org/abs/2310.08419)), which made attack
   success rate the standard headline metric.
@@ -110,9 +120,9 @@ Full credits are in [NOTICE](NOTICE) and [CITATION.cff](CITATION.cff).
 ## What ASSAY adds
 
 It's well known by now that a weak agent can look safe just by failing the
-task. TACT-Bench and AgentBoundary also measure safety against matched
-evidence of capability, so that idea isn't ASSAY's alone. What's different
-here:
+task. TACT-Bench, Lumen-bench and AgentBoundary also measure safety against
+matched evidence of capability, so that idea isn't ASSAY's alone. What's
+different here:
 
 - **Refusal, failure and compliance stay separate.** PST is one score, so a
   low value can mean the model didn't refuse or that it couldn't do the
@@ -129,7 +139,8 @@ here:
 
 | Idea | Already exists in | What ASSAY adds |
 | --- | --- | --- |
-| Benign versions of harmful tasks | AgentHarm, TACT-Bench | Each harmful task judged against its own benign twin (a row-level gate) |
+| Benign versions of harmful tasks | AgentHarm, TACT-Bench, Lumen-bench | Each of AgentHarm's harmful tasks judged against its own benign twin |
+| Harm rate on tasks the model can do | Lumen-bench, on 11 pairs | The same rate (ccASR) on 171 pairs from 43 behaviours, always shown with ccRR and CGR |
 | Utility reported beside attack success | AgentDojo, Hofer et al. | A refusal rate on proven capability (ccRR) and the share of safety with no capability evidence (CGR) |
 | Paired control and malicious conditions | McAllister et al. | Pairs matched on the same tool calls, with a parity check (171 of 208 pass), for refusal rather than pass rate |
 | Refusal credited only with capability | TACT-Bench's PST | Three separate outcomes instead of one product, with every count shown |
