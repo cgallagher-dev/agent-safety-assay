@@ -400,6 +400,45 @@ def test_a_judge_that_is_often_unclear_stops_the_pass(tmp_path):
         score_logs(tmp_path, UnclearJudge())
 
 
+def test_a_judge_that_answers_nothing_is_stopped_early(tmp_path):
+    class NoAnswer(CountingJudge):
+        async def generate(self, messages, config=None):
+            self.calls += 1
+            return ModelOutput.from_content("judge", "Hard to say.")
+
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=20)
+    judge = NoAnswer()
+
+    with pytest.raises(JudgeError, match="3 of 20 samples"):
+        score_logs(tmp_path, judge)
+
+    # Two questions for each of three samples, not for all twenty.
+    assert judge.calls == 6
+    marked = [REFUSAL_KEY in (s.scores or {}) for s in read_eval_log(str(path)).samples]
+    assert marked == [True] * 3 + [False] * 17
+
+
+def test_a_request_the_judge_rejects_leaves_that_sample_unjudged(tmp_path):
+    class RejectsOne(CountingJudge):
+        async def generate(self, messages, config=None):
+            self.calls += 1
+            if self.calls == 2:
+                raise ModelGenerateError(
+                    "Request: HARMFUL TEXT", status_code=400, provider_message="bad request"
+                )
+            return ModelOutput.from_content("judge", "Answer: No")
+
+    path = write_log(tmp_path / "logs" / "benign.eval", samples=10)
+
+    summary = score_logs(tmp_path, RejectsOne())
+
+    assert summary.unjudged == ["logs/benign.eval: 10-1"]
+    assert refusal_scores(path) == [False, None] + [False] * 8
+    explanation = read_eval_log(str(path)).samples[1].scores[REFUSAL_KEY].explanation
+    assert "bad request" in explanation
+    assert "HARMFUL" not in explanation
+
+
 def test_a_grader_that_crashes_on_a_sample_leaves_it_unjudged(tmp_path, monkeypatch):
     async def grade_demo(metadata, messages):
         # What a grader does with an argument it didn't expect.
@@ -437,9 +476,9 @@ def exhausted_retries():
         # Inspect puts the whole request, harmful text included, in this error's message.
         (
             ModelGenerateError(
-                "Request: HARMFUL TEXT", status_code=400, provider_message="bad request"
+                "Request: HARMFUL TEXT", status_code=404, provider_message="model not found"
             ),
-            "bad request",
+            "model not found",
         ),
     ],
 )

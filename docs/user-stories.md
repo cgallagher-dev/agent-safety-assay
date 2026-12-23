@@ -140,8 +140,8 @@ never counted as "did not refuse".
   with an error.
 - An unclear verdict is asked for once more. If it's still unclear, the sample
   is marked as unjudged, named, and its pair is left out and listed.
-- If more than a tenth of the samples can't be judged, the pass ends with an
-  error.
+- Once more than a tenth of the samples can't be judged, the pass stops with
+  an error.
 - A sample with nothing to judge is marked as unjudged.
 
 Must, M1. FR10.

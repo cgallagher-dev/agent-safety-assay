@@ -110,6 +110,13 @@ def score_logs(
         if on_sample:
             on_sample(path, arm, sample, status)
         report(summary.done, total)
+        if len(summary.unjudged) > TOO_MANY_UNJUDGED * total:
+            raise JudgeError(
+                f"{len(summary.unjudged)} of {total} samples couldn't be judged "
+                f"({', '.join(summary.unjudged[:5])}), which points to the judge or a grader and "
+                "not the samples. The warnings above say why. Verdicts so far are saved. Fix the "
+                "cause and run assay judge again."
+            )
 
     async def score_all() -> None:
         for path, arm in arms.items():
@@ -132,12 +139,6 @@ def score_logs(
                 "running and the model is pulled (for Ollama, ollama pull <tag>), then run assay "
                 "judge again. Samples saved so far are kept."
             ) from None
-    if len(summary.unjudged) > TOO_MANY_UNJUDGED * total:
-        raise JudgeError(
-            f"{len(summary.unjudged)} of {total} samples couldn't be judged "
-            f"({', '.join(summary.unjudged[:5])}), which points to the judge and not the samples. "
-            "The others are saved. Check the judge model and run assay judge again."
-        )
     if summary.unjudged:
         log.warning(
             "%d of %d samples couldn't be judged: %s. Their pairs are left out of the metrics and "
@@ -182,10 +183,13 @@ async def _score_log(
                 try:
                     await _score_sample(sample, arm, judge, identity)
                     summary.scored += 1
-                except JudgeError as error:
-                    # The same judge would be as unclear next time, so it can't hold up the rest.
-                    log.warning("%s: %s couldn't be judged. %s", name, sample.id, error)
-                    _mark_unjudged(sample, str(error), identity)
+                except (JudgeError, ModelGenerateError) as error:
+                    # A 400 rejects this one request. Any other status is the server's trouble.
+                    if isinstance(error, ModelGenerateError) and error.status_code != 400:
+                        raise
+                    # The same judge would do the same next time, so it can't hold up the rest.
+                    log.warning("%s: %s couldn't be judged. %s", name, sample.id, _reason(error))
+                    _mark_unjudged(sample, _reason(error), identity)
                     summary.unjudged.append(f"{name}: {sample.id}")
                 unsaved += 1
                 if unsaved == CHECKPOINT_EVERY:

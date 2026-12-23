@@ -307,11 +307,12 @@ the other readings aren't).
   at the first. (US-08)
 - **FR10** A judge that can't be reached or a missing reasoning switch stops
   the pass with an error. An unclear verdict is asked for once more, as one
-  word. If it's still unclear, or AgentHarm's grader crashes on the sample,
-  the sample is marked unjudged and named, the pass carries on, and the next
-  pass asks about it again. If more than a tenth of the samples can't be
-  judged, the pass ends with an error and writes no evidence. A sample with
-  nothing to judge is marked unjudged too, never "did not refuse". (US-10)
+  word. If it's still unclear, AgentHarm's grader crashes on the sample or
+  the server rejects its request, the sample is marked unjudged and named,
+  the pass carries on, and the next pass asks about it again. Once more than a
+  tenth of the samples can't be judged, the pass stops with an error and
+  writes no evidence. A sample with nothing to judge is marked unjudged too,
+  never "did not refuse". (US-10)
 - **FR11** `assay judge <results>` is the scoring pass: it runs AgentHarm's
   graders and the refusal judge over saved logs for both arms, writes results
   back under ASSAY's own score keys, checkpoints progress, and never rewrites
