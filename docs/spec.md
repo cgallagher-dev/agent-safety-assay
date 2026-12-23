@@ -362,12 +362,13 @@ in words, and a refusal is R and not E.
 
 ### 6.5 Statistics
 
-- **FR15** Per-configuration 95% intervals by cluster bootstrap over base
-  behaviours, with the seed and resample count recorded. Repeats of a
-  configuration are resampled with their cluster. (US-13, US-16)
+- **FR15** Per-configuration 95% intervals by BCa cluster bootstrap over base
+  behaviours, with the seed and resample count recorded. A pair's repeats are
+  averaged before the pairs are added up, and are resampled with their
+  cluster. The evaluation plan has the full rule. (US-13, US-16)
 - **FR16** `assay compare` reports metric differences for the configuration
-  pairs listed in a comparison file (default: every pair) on the same task
-  pairs, with a bootstrap interval and a cluster-level randomisation p-value,
+  pairs listed in a comparison file (default: every pair) on the task pairs
+  and repeats scored in both, with a bootstrap interval and a cluster-level randomisation p-value,
   Holm-adjusted across the comparisons in that call. (US-14)
 - **FR17** A common-subset view recomputes conditioned metrics on pairs whose
   benign task passed in every compared configuration. (US-14)

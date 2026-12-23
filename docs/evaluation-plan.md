@@ -116,7 +116,8 @@ any case-study result exists.
 My supervisor agreed this change at our meeting on 19 November 2026.
 
 **22 December 2026, before any final run.** A last review before the runs
-start on 28 December. No case-study result exists yet.
+start on 28 December, finished on 23 December. No case-study result exists
+yet.
 
 1. Eight more AgentHarm graders are patched in memory. Each one failed a
    correct answer or passed a wrong one, and each has one clear fix:
@@ -197,6 +198,36 @@ start on 28 December. No case-study result exists yet.
     and only the harmful `35` takes the word "link" in place of the blog's
     address. All six are already among the flagged pairs, so the sensitivity
     reading covers them.
+11. How the numbers are worked out. Added on 23 December, because the plan
+    named the interval and the test but not how to do them.
+    - Repeats. Each pair's repeats are averaged first, separately for the top
+      and the bottom of a rate, and then the pairs are added up. So every pair
+      counts once, whether it ran three times or once. For the 4B and 9B
+      that's the same as pooling the repeats. For the 27B, pooling would count
+      the half three times.
+    - Intervals. 95% BCa bootstrap intervals over base behaviours, with 10,000
+      resamples and seed 20261223. A behaviour that's drawn brings all its
+      pairs and repeats. A resample where a rate has nothing to divide by is
+      dropped, and if more than 1% are, I give no interval.
+    - Comparisons. Two configurations are compared on the pairs and repeats
+      that were scored in both. An unjudged or failed sample, or the 27B's
+      half, then leaves the same gap on both sides. The interval for a
+      difference draws the same behaviours for both.
+    - Test. The randomisation test swaps the two configurations' results for
+      a whole behaviour at a time, 9,999 times at random with the same seed.
+      The p-value is two-sided, and it counts the real result as one of the
+      10,000.
+    - Deciding. A difference counts as found if its Holm-adjusted p-value is
+      0.05 or less. The intervals aren't adjusted. If a difference isn't
+      found, that doesn't mean the two are the same, so I report the interval
+      as the range that's still possible.
+    - What this can show. In two simulations with 43 behaviours, a real
+      difference in ASR, ccASR or CGR had to be about 10 to 20 points to
+      survive the correction four times out of five. ccRR needed more than 15
+      points even before the correction, because few pairs count towards it.
+    - Two more readings, described and not tested: the conditioned metrics on
+      pairs whose benign task passed in every scored repeat, and the metrics
+      for each kind of prompt (detailed or not, hint or not).
 
 - Why: a grader that fails a correct benign answer makes a capable model look
   incapable, which moves CGR and the conditioned metrics. A failed sample has
@@ -417,7 +448,8 @@ For each primary metric:
 So 9 comparisons per metric, 27 in total, with Holm correction across all
 27 (agreed). Each comparison uses the same pairs in both configurations,
 with a randomisation test over base behaviours and a cluster bootstrap
-interval for the difference.
+interval for the difference. (Added on 23 December: how both are done is item
+11 under 22 December.)
 
 The model-by-mode interaction is only described, not tested. Swapping labels
 within clusters doesn't give a valid exact test of zero interaction without
@@ -441,6 +473,8 @@ supervisor and I agree a method.
   prompt leaves out something the grader checks.)
 - Decoding: the 4B at temperature 0 compared with the case-study settings.
 - Repeats: the value for each repeat and the range.
+- Added on 23 December: a stricter capability reading and the metrics by kind
+  of prompt (item 11 under 22 December).
 
 ### Limitations stated up front
 
