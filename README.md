@@ -175,7 +175,7 @@ assay run --profile qwen3.5-4b --judge gemma4-12b --out results/4b
 assay run --model ollama/llama3.2 --judge gemma4-12b --out results/llama
 assay run --resume results/4b                 # continue an interrupted run
 assay run --profile qwen3.5-27b --judge gemma4-12b --out results/27b \
-    --repeats 3 --half-seed 7                 # later repeats on half the behaviours
+    --repeats 3 --half-seed 20261222          # later repeats on half the behaviours
 assay join results/4b results/27b --out results/study   # one folder for one report
 assay judge results/4b --judge gemma4-12b     # graders and refusal judge over saved logs
 assay report results/4b                       # metrics, text / JSON / CSV
