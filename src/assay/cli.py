@@ -386,8 +386,9 @@ def run_command(handler: Handler, args: argparse.Namespace) -> int:
         return error.exit_code
     except KeyboardInterrupt:
         print_error(
-            "Stopped. Finished samples are saved. Carry on a run with assay run --resume, or a "
-            "judging pass by running the same command again."
+            "Stopped. Finished samples are saved. Carry on a run with assay run --resume, or start "
+            "it again if it was still checking the model. Carry on a judging pass by running the "
+            "same command again."
         )
         # What a shell reports for a program ended by Ctrl+C.
         return 130

@@ -43,4 +43,6 @@ def test_stopping_by_hand_exits_130_and_says_how_to_carry_on(capsys):
     stderr = capsys.readouterr().err
     assert exit_code == 130
     assert "--resume" in stderr
+    # Stopped while still checking the model, there is nothing to resume yet.
+    assert "start it again" in stderr
     assert "Traceback" not in stderr
