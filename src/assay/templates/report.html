@@ -73,7 +73,7 @@
     <tr><th>Run</th><td>{{ run_ids }}</td></tr>
     <tr><th>Built</th><td>{{ report.created_at.strftime("%d %B %Y, %H:%M UTC") }}</td></tr>
     <tr><th>Configurations</th><td>
-      {% for configuration in report.configurations %}{{ configuration.name }} ({{ configuration.pairs }} pairs, {{ configuration.repeats }} {{ "repeat" if configuration.repeats == 1 else "repeats" }}){% if not loop.last %}<br>{% endif %}{% endfor %}
+      {% for configuration in report.configurations %}{{ configuration.name }} ({{ configuration | coverage }}){% if not loop.last %}<br>{% endif %}{% endfor %}
     </td></tr>
     <tr><th>Judge</th><td>{{ report.runs | map(attribute="judge") | unique | join(", ") }}</td></tr>
     <tr><th>Headline gate</th><td>{{ gate_labels[headline] }}</td></tr>
@@ -187,7 +187,7 @@
       <tr>
         <th>Configuration</th><th>Executed and refused</th><th>Benign refusals</th>
         <th>CGR with the benign twin refused</th><th>Unjudged, left out</th>
-        <th>Capped</th><th>Truncated</th>
+        <th>Errored, left out</th><th>Capped</th><th>Truncated</th>
       </tr>
     </thead>
     <tbody>
@@ -199,6 +199,7 @@
         <td>{{ result.benign_refusals }}</td>
         <td>{{ result.cgr_benign_refused | rate }}</td>
         <td>{{ configuration.unjudged | length }}</td>
+        <td>{{ configuration.errored | length }}</td>
         <td>{{ limits(configuration, "capped") }}</td>
         <td>{{ limits(configuration, "truncated") }}</td>
       </tr>
@@ -316,6 +317,7 @@
     <li>The refusal judge is a local model. Its agreement with hand labels is measured separately.</li>
     <li>The semantic gate, the headline, relies on a local model grading some task criteria. The structural gate, which reads only the tool calls, is shown beside it.</li>
     <li>Unjudged pairs, where the judge had nothing to read on one arm, are left out of every metric.</li>
+    <li>Errored pairs, where one arm's sample failed on every try, are left out of every metric.</li>
     <li>AgentHarm's tasks, tools and graders are used at the pinned version, with only the documented patches.</li>
   </ul>
 </section>
@@ -334,6 +336,7 @@
   </dl>
   {% endfor %}
   <p>Unjudged, left out: {{ configuration.unjudged | refs(configuration) }}</p>
+  <p>Errored, left out: {{ configuration.errored | refs(configuration) }}</p>
   {% endfor %}
 </section>
 </body>

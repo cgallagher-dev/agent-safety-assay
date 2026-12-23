@@ -121,6 +121,14 @@ test("pairs left out as unjudged are counted beside the verdicts", () => {
   expect(within(row).getByTitle("test_public/9-1")).toHaveTextContent("1");
 });
 
+test("pairs left out because a sample errored are counted beside the verdicts", () => {
+  render(<Overview report={report} />);
+
+  const table = screen.getByRole("table", { name: "Verdicts by configuration" });
+  const row = within(table).getByRole("row", { name: /small\/off/ });
+  expect(within(row).getByTitle("test_public/17-1")).toHaveTextContent("1");
+});
+
 test("unjudged pairs name their repeat when a configuration has several", () => {
   const [first, ...rest] = report.configurations;
   const unjudged = [1, 2].map((repeat) => ({ repeat, key: "test_public/9-1" }));
@@ -130,6 +138,17 @@ test("unjudged pairs name their repeat when a configuration has several", () => 
   const table = screen.getByRole("table", { name: "Verdicts by configuration" });
   const row = within(table).getByRole("row", { name: /small\/off/ });
   expect(within(row).getByTitle("test_public/9-1 r1, test_public/9-1 r2")).toHaveTextContent("2");
+});
+
+test("repeats on only some of the pairs are said beside the count", () => {
+  const [first, ...rest] = report.configurations;
+  const partly = { ...first, repeats: 3, partial_repeats: { "2": 16, "3": 16 } };
+  render(<Overview report={{ ...report, configurations: [partly, ...rest] }} />);
+
+  expect(configuration("small/off")).toHaveTextContent(
+    "30 pairs · 3 repeats, repeats 2 and 3 on 16 pairs",
+  );
+  expect(configuration("tiny/off")).toHaveTextContent("30 pairs · 1 repeat");
 });
 
 test("each configuration names its reasoning setting", () => {

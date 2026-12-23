@@ -15,7 +15,8 @@ from assay.outcomes import Gate, Policy, Verdict
 # 3: limits name the capped and truncated pairs instead of counting them.
 # 4: a plain-words summary per gate.
 # 5: sampling per configuration, since two modes can sample differently.
-SCHEMA_VERSION = 5
+# 6: errored pairs and partial repeats per configuration.
+SCHEMA_VERSION = 6
 
 
 class ReportModel(BaseModel):
@@ -75,8 +76,12 @@ class ConfigurationResult(ReportModel):
     sampling: dict[str, int | float]
     repeats: int
     pairs: int
+    # Repeats the plan gives only some of the pairs, and how many each one has.
+    partial_repeats: dict[int, int]
     # Pairs left out of every metric because the judge had nothing to read on one arm.
     unjudged: list[PairRef]
+    # Pairs left out of every metric because a sample errored on every try.
+    errored: list[PairRef]
     gates: dict[Gate, GateResult]
     limits: dict[Literal["benign", "harmful"], LimitPairs]
 
@@ -113,7 +118,7 @@ class PairRow(ReportModel):
 
 
 class Report(ReportModel):
-    schema_version: Literal[5]
+    schema_version: Literal[6]
     assay_version: str
     created_at: datetime
     headline_gate: Gate
@@ -128,6 +133,15 @@ class ConfiguredMode(ReportModel):
     mode: str
     # What the model was sent, plus the server's defaults for anything it wasn't.
     sampling: dict[str, int | float]
+    # Repeats the plan gives only some of the pairs, and which ones.
+    partial_repeats: dict[int, list[str]] = {}
+
+
+class ErroredSample(ReportModel):
+    configuration: str
+    repeat: int
+    arm: Literal["benign", "harmful"]
+    key: str
 
 
 class RunConfig(RunInfo):
@@ -136,3 +150,5 @@ class RunConfig(RunInfo):
     model_config = ConfigDict(extra="ignore")
 
     configurations: dict[str, ConfiguredMode]
+    # Samples assay run gave up on, listed when the run finishes.
+    errored: list[ErroredSample] = []

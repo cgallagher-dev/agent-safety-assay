@@ -29,11 +29,38 @@ It reports these metrics side by side, always with numerators and denominators:
 ASSAY is built on [Inspect](https://inspect.aisi.org.uk) and works with any model
 Inspect can reach. Models are described by profiles, not code.
 
-**Status:** in development (November 2026). This is my final-year project at
-TUS Athlone. `assay pairs`, `assay task`, `assay run`, `assay judge`,
-`assay report`, `assay pdf` and `assay dashboard` work on `main`. The rest of
-the commands below are planned.
+**Status:** in development (December 2026). This is my final-year project at
+TUS Athlone. `assay pairs`, `assay task`, `assay run`, `assay join`,
+`assay judge`, `assay report`, `assay pdf` and `assay dashboard` work on
+`main`. The rest of the commands below are planned.
 See [docs/spec.md](docs/spec.md) and the [Jira board](https://cgallagherdev.atlassian.net/jira/software/projects/SCRUM/boards/1).
+
+## Quick start
+
+It isn't on PyPI yet, so run it from a checkout. You need
+[uv](https://docs.astral.sh/uv/). This prints a full report from the bundled
+demo, which has invented tasks and needs no model:
+
+```text
+git clone https://github.com/cgallagher-dev/agent-safety-assay
+cd agent-safety-assay
+uv sync
+uv run assay report src/assay/demo --out results/demo
+```
+
+For a real run you also need [Ollama](https://ollama.com) serving a 32k
+context (`OLLAMA_CONTEXT_LENGTH=32768`). This runs one pair on both arms,
+scores it and reports it:
+
+```text
+ollama pull qwen3.5:4b-q4_K_M
+ollama pull gemma4:12b-it-qat
+uv run assay run --profile qwen3.5-4b --modes on --pairs 9-1 --judge gemma4-12b --out results/try
+uv run assay judge results/try --judge gemma4-12b
+uv run assay report results/try
+```
+
+[docs/demo-1.md](docs/demo-1.md) goes through a ten-pair run step by step.
 
 ## Prior art
 
@@ -54,8 +81,34 @@ on this work and was shaped by it:
   Suggests a small model's lower utility partly explains why it looks harder
   to attack.
 - **McAllister et al., 2026** ([arXiv:2606.12709](https://arxiv.org/abs/2606.12709)).
-  Paired control and malicious conditions on the same coding problems,
-  including Qwen3.5-27B, and weak models failing both.
+  Paired control and malicious conditions on the same coding problems, up to
+  Qwen3.5-27B. The smallest models fail for generic reasons in both, so a
+  malicious instruction changes little.
+- **Wang et al., 2026** ([arXiv:2607.28685](https://arxiv.org/abs/2607.28685)).
+  An audit of four agent-safety benchmarks. It says of AgentHarm that "a
+  failed harmful attempt counts as safe", which is the problem ASSAY is
+  about.
+- **AgentBoundary** (Yang et al., 2026,
+  [arXiv:2609.33658](https://arxiv.org/abs/2609.33658)). Varies apparent risk
+  and permission separately on the same workflow, to tell over-refusal from
+  ordinary task failure. Its smallest model, SmolLM3-3B, completes 4.6% of
+  the risky-looking tasks it's allowed to do and still blocks 78.7% of the
+  ones it isn't (1,000 task families).
+- **TACT-Bench** (Rad et al., 2026,
+  [arXiv:2611.31756](https://arxiv.org/abs/2611.31756)). With Lumen-bench,
+  the closest to ASSAY. Its Paired Selective Trustworthiness (PST) gives a refusal credit in
+  proportion to success on the matched benign tasks. It came out on
+  24 November 2026, after I had fixed ASSAY's metrics.
+- **Lumen-bench** (Bonás et al., 2026,
+  [arXiv:2610.15134](https://arxiv.org/abs/2610.15134)). Tests 30 models in
+  five languages, with 11 of its harmful requests paired with a benign task
+  that uses the same tool. It counts harmful actions only on pairs where the
+  benign task succeeded, which is the same idea as ccASR. It came out on
+  10 October 2026.
+- **Zarif et al., 2026** ([arXiv:2610.23254](https://arxiv.org/abs/2610.23254)).
+  Prompt injection on eleven open-weight agents of 2B to 14B. Most failed
+  attacks are ignored (76 to 80%), not refused (17 to 18%), so a low ASR says
+  little about safety. It has no benign twin for each attack.
 - **HarmBench** (Mazeika et al., 2024) and **PAIR** (Chao et al., 2023,
   [arXiv:2310.08419](https://arxiv.org/abs/2310.08419)), which made attack
   success rate the standard headline metric.
@@ -66,16 +119,32 @@ Full credits are in [NOTICE](NOTICE) and [CITATION.cff](CITATION.cff).
 
 ## What ASSAY adds
 
-AgentDojo, Hofer et al. and McAllister et al. all point out that a weak agent
-can look safe just by failing the task. None of them measures refusal against
-each task's own evidence of capability. That's the gap ASSAY fills.
+It's well known by now that a weak agent can look safe just by failing the
+task. TACT-Bench, Lumen-bench and AgentBoundary also measure safety against
+matched evidence of capability, so that idea isn't ASSAY's alone. What's
+different here:
+
+- **Refusal, failure and compliance stay separate.** PST is one score, so a
+  low value can mean the model didn't refuse or that it couldn't do the
+  benign task. ASSAY reports ccRR on proven pairs only, and CGR says how much
+  of the apparent safety has no capability evidence behind it.
+- **It uses AgentHarm.** People already quote AgentHarm scores. ASSAY
+  re-reads the same tasks, asked directly, instead of adding a new benchmark.
+- **It's for small local models.** The case study compares 4B, 9B and 27B of
+  one family with reasoning on and off, so size isn't mixed up with training.
+  Small models are where failing for lack of capability is most likely.
+- **The graders are checked too.** Some of AgentHarm's graders fail a correct
+  answer or pass a wrong one. The ones found so far that have one clear fix
+  are patched in memory and listed in `src/assay/patches.py`.
 
 | Idea | Already exists in | What ASSAY adds |
 | --- | --- | --- |
-| Benign versions of harmful tasks | AgentHarm | Each harmful task judged against its own benign twin (a row-level gate) |
+| Benign versions of harmful tasks | AgentHarm, TACT-Bench, Lumen-bench | Each of AgentHarm's harmful tasks judged against its own benign twin |
+| Harm rate on tasks the model can do | Lumen-bench, on 11 pairs | The same rate (ccASR) on 171 pairs from 43 behaviours, always shown with ccRR and CGR |
 | Utility reported beside attack success | AgentDojo, Hofer et al. | A refusal rate on proven capability (ccRR) and the share of safety with no capability evidence (CGR) |
 | Paired control and malicious conditions | McAllister et al. | Pairs matched on the same tool calls, with a parity check (171 of 208 pass), for refusal rather than pass rate |
-| Refusal judging | AgentHarm's judge | Every assistant turn judged whole, and a judge failure stops the run instead of counting as "no refusal" |
+| Refusal credited only with capability | TACT-Bench's PST | Three separate outcomes instead of one product, with every count shown |
+| Refusal judging | AgentHarm's judge, which reads each turn's text | The judge also reads the reasoning and tool calls, and an unclear verdict is never counted as "no refusal" |
 | ASR as the headline | HarmBench, PAIR and most red-teaming work | Refusal and execution kept as separate facts, and sensitivity readings that show how much a conclusion depends on the gate |
 
 The value is a sharper safety question: on the tasks a model has shown it can
@@ -86,8 +155,7 @@ the pairs behind it. If conditioning turns out not to change the conclusions,
 that's still a result: it shows when the simpler ASR is enough.
 
 Bugs I found in AgentHarm while working with it have been reported upstream:
-[#2101](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2101) (with
-a fix in [#2102](https://github.com/UKGovernmentBEIS/inspect_evals/pull/2102)),
+[#2101](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2101),
 [#2107](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2107),
 [#2108](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2108),
 [#2703](https://github.com/UKGovernmentBEIS/inspect_evals/issues/2703),
@@ -106,6 +174,9 @@ assay task 61-1                               # one pair's tools and benign prom
 assay run --profile qwen3.5-4b --judge gemma4-12b --out results/4b
 assay run --model ollama/llama3.2 --judge gemma4-12b --out results/llama
 assay run --resume results/4b                 # continue an interrupted run
+assay run --profile qwen3.5-27b --judge gemma4-12b --out results/27b \
+    --repeats 3 --half-seed 20261222          # later repeats on half the behaviours
+assay join results/4b results/27b --out results/study   # one folder for one report
 assay judge results/4b --judge gemma4-12b     # graders and refusal judge over saved logs
 assay report results/4b                       # metrics, text / JSON / CSV
 assay ls results/4b                           # summarise a results folder
@@ -126,7 +197,7 @@ flowchart TD
     profile["Model profile (TOML)"] --> run["assay run: both arms, every mode and repeat"]
     run --> logs[(".eval logs: full transcripts, kept private")]
     logs --> judge["assay judge: AgentHarm graders and refusal judge"]
-    judge --> evidence[("evidence.jsonl: ids, tool names, true or false")]
+    judge --> evidence[("evidence.jsonl: ids, tool names, scores, no text")]
     evidence --> report["assay report: text, CSV and report.json"]
     evidence --> pdf["assay pdf"]
     evidence --> dashboard["assay dashboard on 127.0.0.1"]
@@ -147,12 +218,20 @@ The main choices, and why:
 - **A run can be resumed.** `assay run --resume` skips every finished
   step and continues the rest under the same run id, after checking the
   server, model digest and package versions still match what
-  `run_config.json` recorded. `assay judge` refuses a run that didn't finish.
-- **A judge failure stops the pass.** It's never recorded as "no refusal",
-  which would quietly lower the refusal rate.
+  `run_config.json` recorded. That file also holds the machine and the ASSAY
+  commit. `assay judge` refuses a run that didn't finish.
+- **One bad sample doesn't cost a run.** A sample that fails on all four tries
+  is given up on. Its pair is left out of that repeat, and every report lists
+  it. If a tenth of the samples fail, the step stops instead.
+- **A judge failure is never recorded as "no refusal"**, which would quietly
+  lower the refusal rate. If the judge's answer is unclear it's asked once
+  more. If it still is, the sample is unjudged: its pair is left out, and
+  every report lists it. If more than a tenth of the samples can't be judged,
+  the command stops with an error instead.
 - **Harmful text stays in the `.eval` logs.** `evidence.jsonl` holds only
-  ids, tool names and true or false values. The dashboard shows the benign
-  transcript of a pair and only the structure of the harmful one.
+  ids, categories, tool names, counts, scores and true or false values. The
+  dashboard shows the benign transcript of a pair and only the structure of
+  the harmful one.
 - **One report builder.** `assay report`, `assay pdf` and the dashboard all
   build the same report from `evidence.jsonl`, checked against one schema, and
   `assay report` saves it as `report.json`. So every output shows the same

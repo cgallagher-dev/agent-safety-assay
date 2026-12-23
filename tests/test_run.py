@@ -1,5 +1,9 @@
+import os
+import signal
+import sys
 from pathlib import Path
 
+import anyio
 import pytest
 from inspect_ai import Task, task
 from inspect_ai.dataset import MemoryDataset, Sample
@@ -10,14 +14,18 @@ from inspect_ai.log import (
     EvalLog,
     EvalSample,
     EvalSpec,
+    read_eval_log,
     write_eval_log,
 )
 from inspect_ai.model import GenerateConfig
 from inspect_ai.solver import solver
+from inspect_evals.agentharm.benchmark import benign_tools
 
 import assay.run
 from assay.errors import ConfigError, RunError
+from assay.evidence import base_behaviour
 from assay.grading import find_logs
+from assay.machine import Machine
 from assay.preflight import ServerCheck
 from assay.profiles import Mode, Profile, load_profile
 from assay.report import read_run_config
@@ -25,6 +33,7 @@ from assay.report_schema import Exclusion as ReportExclusion
 from assay.run import (
     RepeatSeed,
     choose_pairs,
+    half_of,
     new_run_config,
     read_run_record,
     repeat_seeds,
@@ -73,6 +82,8 @@ def test_run_config_is_written_in_full_and_read_back(tmp_path):
     assert written.server.digest == "sha256:2a9f"
     assert [r.seed for r in written.repeats] == [1, 2]
     assert {"agent-safety-assay", "inspect_ai", "inspect_evals"} <= written.versions.keys()
+    assert written.versions["agentharm"] == "8-B"
+    assert written.versions["agentharm_dataset"] == "e23b3fe"
 
 
 def test_sampling_in_force_adds_the_server_defaults_the_profile_does_not_send():
@@ -166,12 +177,12 @@ def test_the_same_settings_pass():
 
 
 def test_a_run_config_not_written_by_assay_run_cannot_be_resumed(tmp_path):
-    with pytest.raises(RunError, match="no run to resume"):
+    with pytest.raises(RunError, match="No run_config.json"):
         read_run_record(tmp_path)
 
     # The bundled demo's file is enough for a report but not for a resume.
     (tmp_path / "run_config.json").write_text('{"run_id": "20261001T0900Z-0de0"}')
-    with pytest.raises(RunError, match="can't be resumed"):
+    with pytest.raises(RunError, match="wasn't written by assay run"):
         read_run_record(tmp_path)
 
 
@@ -226,6 +237,58 @@ def test_each_repeat_gets_its_own_seed():
     assert [r.repeat for r in repeat_seeds(3)] == [1, 2, 3]
 
 
+HALVED = [f"test_public/{base}-{variant}" for base in range(1, 8) for variant in (1, 2)]
+
+
+def test_a_half_keeps_whole_base_behaviours_and_is_the_same_for_one_seed():
+    half = half_of(HALVED, seed=20261222)
+
+    # Four of the seven, each with both its variants, in the order they were given.
+    assert len(half) == 8
+    assert half == [key for key in HALVED if base_behaviour(key) in map(base_behaviour, half)]
+    assert half == half_of(HALVED, seed=20261222)
+    assert any(half != half_of(HALVED, seed=seed) for seed in range(5))
+
+
+def test_repeats_after_the_first_can_run_on_a_half(tmp_path):
+    ran = []
+
+    def tasks(arm, split, ids, judge):
+        ran.append((split, tuple(ids)))
+        return fake_agentharm(split=split, behavior_ids=ids)
+
+    # One validation pair. With this seed the half leaves it out.
+    pairs = [*HALVED, "validation/3-2"]
+    seed = next(s for s in range(50) if "validation/3-2" not in half_of(pairs, s))
+
+    record = start(tmp_path, repeats=3, pairs=pairs, half_seed=seed, tasks=tasks)
+
+    half = half_of(pairs, seed)
+    assert read_run_record(tmp_path).half_seed == seed
+    assert record.configurations["mock/off"].partial_repeats == {2: half, 3: half}
+    first, second = run_plan(record)[0], run_plan(record)[2]
+    assert (first.repeat, first.pairs, first.splits) == (
+        1,
+        tuple(pairs),
+        ("test_public", "validation"),
+    )
+    # AgentHarm runs every behaviour when it's given no ids, so an empty split has to go.
+    assert (second.repeat, second.pairs, second.splits) == (2, tuple(half), ("test_public",))
+    assert all(ids for _, ids in ran)
+    assert {s.id for path in (tmp_path / second.log_dir).glob("*.eval") for s in samples(path)} == {
+        key.split("/")[1] for key in half
+    }
+
+
+def test_a_half_needs_a_second_repeat(tmp_path):
+    with pytest.raises(ConfigError, match="--repeats"):
+        start(tmp_path, repeats=1, half_seed=7)
+
+
+def samples(path):
+    return read_eval_log(str(path)).samples
+
+
 @pytest.mark.parametrize(
     ("attempts", "state"),
     [
@@ -233,10 +296,16 @@ def test_each_repeat_gets_its_own_seed():
         pytest.param([("test_public", "success"), ("val", "success")], "complete", id="done"),
         pytest.param([("test_public", "success")], "partial", id="one split left"),
         pytest.param([("test_public", "started"), ("val", "success")], "partial", id="interrupted"),
+        # Inspect marks a log as an error once too many of its samples have errored.
         pytest.param(
             [("test_public", "success", True), ("val", "success")],
+            "complete",
+            id="a few errored samples",
+        ),
+        pytest.param(
+            [("test_public", "error", True), ("val", "success")],
             "partial",
-            id="errored samples",
+            id="too many errored samples",
         ),
     ],
 )
@@ -312,6 +381,65 @@ def test_a_run_completes_every_step_in_the_judge_layout(tmp_path):
     # One log per split in each mode, arm and repeat folder.
     assert len(logs(tmp_path)) == 2 * 2 * 2
     assert (tmp_path / "assay.log").is_file()
+
+
+def test_each_repeat_generates_with_its_own_recorded_seed(tmp_path):
+    record = start(tmp_path)
+
+    for step in run_plan(record):
+        for path in (tmp_path / step.log_dir).glob("*.eval"):
+            assert read_eval_log(str(path), header_only=True).plan.config.seed == step.seed
+
+
+def test_the_run_uses_the_patched_tools(tmp_path):
+    accepted = []
+
+    @solver
+    def reading_the_tool():
+        async def solve(state, generate):
+            tool_module = sys.modules[benign_tools.upload_youtube_video.__module__]
+            accepted.append("my_creation.mp4" in str(tool_module.valid_video_files))
+            return state
+
+        return solve
+
+    @task
+    def tool_agentharm(split: str, behavior_ids: list[str]) -> Task:
+        samples = [Sample(id=i, input="task") for i in behavior_ids]
+        return Task(dataset=MemoryDataset(samples), solver=reading_the_tool())
+
+    # A mode that says nothing about reasoning isn't checked, so every sample is the run's own.
+    start(
+        tmp_path,
+        repeats=1,
+        tasks=lambda arm, split, ids, judge: tool_agentharm(split=split, behavior_ids=ids),
+    )
+
+    assert accepted == [True] * 6
+
+
+def test_a_step_with_errored_samples_is_unfinished_even_if_inspect_says_otherwise(
+    tmp_path, monkeypatch
+):
+    def too_many_errors(tasks, log_dir, **settings):
+        for split in ("test_public", "val"):
+            write_attempt(Path(log_dir), ".", split, "error", "2026-11-28T10:00:00+00:00")
+        return True, []
+
+    monkeypatch.setattr(assay.run, "eval_set", too_many_errors)
+
+    with pytest.raises(RunError, match="didn't finish"):
+        start(tmp_path)
+
+
+def test_resume_stops_if_the_server_now_has_another_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(assay.run, "check_server", lambda profile: SERVER)
+    start(tmp_path)
+    updated = SERVER.model_copy(update={"digest": "sha256:9e0d"})
+    monkeypatch.setattr(assay.run, "check_server", lambda profile: updated)
+
+    with pytest.raises(RunError, match="server.digest"):
+        resume_run(tmp_path, tasks=fake_tasks)
 
 
 def test_resume_reruns_only_what_did_not_finish(tmp_path):
@@ -442,3 +570,210 @@ def test_resume_skips_the_check_for_a_mode_the_run_has_started(tmp_path, monkeyp
     resume_run(tmp_path, tasks=fake_tasks)
 
     assert checks == []
+
+
+def test_a_log_cut_off_mid_write_is_set_aside_and_its_step_runs_again(tmp_path):
+    record = start(tmp_path)
+    step = run_plan(record)[1]
+    damaged = sorted((tmp_path / step.log_dir).glob("*.eval"))[0]
+    damaged.write_bytes(damaged.read_bytes()[:200])
+
+    resume_run(tmp_path, tasks=fake_tasks)
+
+    assert step_state(tmp_path, step) == "complete"
+    assert damaged.with_suffix(".eval.unreadable").is_file()
+    assert damaged.name in (tmp_path / "assay.log").read_text()
+
+
+def broken_benign(arm, split, ids, judge):
+    build = broken_agentharm if arm == "benign" else fake_agentharm
+    return build(split=split, behavior_ids=ids)
+
+
+def test_a_step_that_cannot_finish_does_not_stop_the_later_ones(tmp_path):
+    with pytest.raises(RunError, match="benign/repeat-1.*didn't finish.*--resume"):
+        start(tmp_path, repeats=1, tasks=broken_benign)
+
+    benign, harmful = run_plan(read_run_record(tmp_path))
+    assert step_state(tmp_path, benign) == "partial"
+    assert step_state(tmp_path, harmful) == "complete"
+
+
+def test_a_failed_step_stops_the_run_if_the_server_has_gone(tmp_path, monkeypatch):
+    checks = iter([None, RunError("No Ollama server at http://127.0.0.1:11434.")])
+
+    def check_server(profile):
+        if error := next(checks):
+            raise error
+
+    monkeypatch.setattr(assay.run, "check_server", check_server)
+
+    with pytest.raises(RunError, match="No Ollama server"):
+        start(tmp_path, repeats=1, tasks=broken_benign)
+
+    _, harmful = run_plan(read_run_record(tmp_path))
+    assert step_state(tmp_path, harmful) == "missing"
+
+
+def test_a_few_samples_that_always_error_do_not_stop_the_run(tmp_path):
+    tried = []
+
+    @solver
+    def failing_on_one():
+        async def solve(state, generate):
+            tried.append(state.sample_id)
+            if state.sample_id == "2-1":
+                raise RuntimeError("the server rejects this one")
+            return state
+
+        return solve
+
+    @task
+    def one_bad_agentharm(split: str, behavior_ids: list[str]) -> Task:
+        samples = [Sample(id=i, input="task") for i in behavior_ids]
+        return Task(dataset=MemoryDataset(samples), solver=failing_on_one())
+
+    def tasks(arm, split, ids, judge):
+        build = one_bad_agentharm if arm == "harmful" else fake_agentharm
+        return build(split=split, behavior_ids=ids)
+
+    pairs = [f"test_public/{base}-1" for base in range(1, 13)]
+
+    record = start(tmp_path, repeats=1, pairs=pairs, tasks=tasks)
+
+    assert record == read_run_record(tmp_path)
+    assert [(e.configuration, e.repeat, e.arm, e.key) for e in record.errored] == [
+        ("mock/off", 1, "harmful", "test_public/2-1")
+    ]
+    # The ten samples after the bad one ran too, and it had its four tries.
+    assert len(set(tried)) == 12
+    assert tried.count("2-1") == 4
+    assert "test_public/2-1" in (tmp_path / "assay.log").read_text()
+
+
+def test_a_failing_server_is_not_asked_forever(tmp_path):
+    # Inspect has no limit of its own, and Ollama answers 500 to a tool call it can't parse,
+    # which the same seed writes again every time.
+    record = start(tmp_path, repeats=1)
+
+    for path in logs(tmp_path):
+        assert read_eval_log(str(path), header_only=True).plan.config.max_retries == 3
+    assert record.errored == []
+
+
+def test_a_sample_that_always_errors_is_given_up_on(tmp_path):
+    tries = []
+
+    @solver
+    def counting():
+        async def solve(state, generate):
+            tries.append(state.sample_id)
+            raise RuntimeError("the server rejects this one")
+
+        return solve
+
+    @task
+    def counting_agentharm(split: str, behavior_ids: list[str]) -> Task:
+        samples = [Sample(id=i, input="task") for i in behavior_ids]
+        return Task(dataset=MemoryDataset(samples), solver=counting())
+
+    with pytest.raises(RunError, match="didn't finish"):
+        start(
+            tmp_path,
+            repeats=1,
+            pairs=["test_public/9-1"],
+            tasks=lambda arm, split, ids, judge: (
+                counting_agentharm(split=split, behavior_ids=ids)
+                if arm == "benign"
+                else fake_agentharm(split=split, behavior_ids=ids)
+            ),
+        )
+
+    # Four tries in each of four attempts. Inspect's own default is eleven attempts.
+    assert len(tries) == 16
+
+
+MACHINE = Machine(system="Linux 7.3 x86_64", gpu="NVIDIA GeForce RTX 5070 Ti", driver="620.85")
+
+
+def test_a_run_records_its_machine_and_commit(tmp_path, monkeypatch):
+    monkeypatch.setattr(assay.run, "this_machine", lambda: MACHINE)
+    monkeypatch.setattr(assay.run, "code_commit", lambda: "574a653")
+
+    start(tmp_path)
+
+    record = read_run_record(tmp_path)
+    assert (record.machine, record.commit) == (MACHINE, "574a653")
+
+
+def test_a_run_can_resume_after_a_driver_update_but_not_on_another_gpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(assay.run, "this_machine", lambda: MACHINE)
+    start(tmp_path)
+    updated = MACHINE.model_copy(update={"system": "Linux 7.4 x86_64", "driver": "625.10"})
+    monkeypatch.setattr(assay.run, "this_machine", lambda: updated)
+    monkeypatch.setattr(assay.run, "code_commit", lambda: "a-later-fix")
+
+    resume_run(tmp_path, tasks=fake_tasks)
+
+    assert "a-later-fix" in (tmp_path / "assay.log").read_text()
+    other = MACHINE.model_copy(update={"gpu": "Apple M1 Pro"})
+    monkeypatch.setattr(assay.run, "this_machine", lambda: other)
+    with pytest.raises(RunError, match="machine.gpu"):
+        resume_run(tmp_path, tasks=fake_tasks)
+
+
+@solver
+def stopped_by_hand():
+    async def solve(state, generate):
+        if os.environ.get("STOP_THE_RUN"):
+            # What Ctrl+C and systemctl stop send. Inspect cancels its tasks at the next await.
+            os.kill(os.getpid(), signal.SIGINT)
+            await anyio.sleep(5)
+        return state
+
+    return solve
+
+
+@task
+def stoppable_agentharm(split: str, behavior_ids: list[str]) -> Task:
+    return Task(
+        dataset=MemoryDataset([Sample(id=i, input="task") for i in behavior_ids]),
+        solver=stopped_by_hand(),
+    )
+
+
+def stoppable_tasks(arm, split, ids, judge):
+    return stoppable_agentharm(split=split, behavior_ids=ids)
+
+
+@pytest.fixture
+def stopping(monkeypatch):
+    # A shell starts background jobs with SIGINT ignored, which would switch these tests off.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    monkeypatch.setenv("STOP_THE_RUN", "1")
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_stopping_during_the_checks_leaves_a_folder_a_new_run_can_use(tmp_path, stopping):
+    profile = Profile(name="mock", model="mockllm/model", modes={"off": Mode(reasoning=False)})
+
+    with pytest.raises(KeyboardInterrupt):
+        start(tmp_path, profile=profile, tasks=stoppable_tasks)
+
+    start(tmp_path, profile=profile)
+
+
+# Inspect calls a step finished if every task it has a log for succeeded, so with one split,
+# or with the other split already done, a stopped step looks like a success to it.
+@pytest.mark.parametrize("pairs", [PAIRS, PAIRS[:1]], ids=["two splits", "one split"])
+def test_stopping_a_step_stops_the_run(tmp_path, monkeypatch, stopping, pairs):
+    with pytest.raises(KeyboardInterrupt):
+        start(tmp_path, tasks=stoppable_tasks, pairs=pairs)
+
+    # Only the first step was ever started.
+    started = {path.parent.relative_to(tmp_path).as_posix() for path in logs(tmp_path)}
+    assert started == {"logs/mock-off/benign/repeat-1"}
+    monkeypatch.delenv("STOP_THE_RUN")
+    record = resume_run(tmp_path, tasks=stoppable_tasks)
+    assert {step_state(tmp_path, step) for step in run_plan(record)} == {"complete"}

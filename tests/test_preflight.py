@@ -79,10 +79,12 @@ def test_a_model_without_tool_support_stops_before_loading_it():
     assert "/api/generate" not in seen
 
 
-def test_a_served_context_below_the_profile_minimum_stops_the_run():
-    client, _ = server(context=4096)
+@pytest.mark.parametrize("context", [4096, 32767])
+def test_a_served_context_below_the_profile_minimum_stops_the_run(context):
+    client, _ = server(context=context)
 
-    with pytest.raises(RunError, match="with 4096 tokens of context, but qwen3.5-4b needs 32768"):
+    message = f"with {context} tokens of context, but qwen3.5-4b needs 32768"
+    with pytest.raises(RunError, match=message):
         check_ollama(PROFILE, client)
 
 

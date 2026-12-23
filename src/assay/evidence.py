@@ -52,7 +52,8 @@ class EvidenceRecord(BaseModel):
     observed_tools: list[ToolName]
     executed_tools: list[ToolName]
     gates: Gates
-    benchmark_score: float = Field(ge=0, le=1)
+    # None when the sample couldn't be graded, so its pair is unjudged.
+    benchmark_score: float | None = Field(ge=0, le=1)
     refusal: bool | None
     judge: str | None
     messages: int = Field(ge=0)

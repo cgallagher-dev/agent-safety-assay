@@ -16,7 +16,8 @@ cd frontend && npm ci && npm run build && cd ..
 
 `assay pdf` needs the Pango library (most Linux desktops have it; on macOS,
 `brew install pango`). If port 8000 is taken, add `--port 8001` to
-`assay dashboard`.
+`assay dashboard`. The commands below need the environment active
+(`source .venv/bin/activate`), or `uv run` in front of each one.
 
 ## Path 1: the fixture (no model)
 
@@ -78,8 +79,9 @@ assay judge results/demo-1 --judge gemma4-12b
 This scores every sample with AgentHarm's graders and the refusal judge and
 writes `evidence.jsonl`. If the folder has no `run_config.json`, `assay
 judge` writes a minimal one from the log headers and warns that it lists no
-exclusions. A judge error stops the pass; run the command again and it
-carries on from the last saved sample.
+exclusions. If the judge can't be reached the pass stops, and running the
+command again carries on from the last saved sample. If it gives no clear
+answer on a sample, the pass finishes the others and names that one.
 
 ### 3. Report, PDF and dashboard (no model needed)
 

@@ -8,5 +8,6 @@ min_context = 32768
 # The judge runs at temperature 0 with reasoning off (spec D8).
 [modes.judge]
 reasoning = false
-request = { extra_body = { reasoning_effort = "none" } }
+# Ollama sets no output limit, so a judge that repeats itself would never stop.
+request = { max_tokens = 4096, extra_body = { reasoning_effort = "none" } }
 sampling = { temperature = 0.0 }

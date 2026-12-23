@@ -42,12 +42,13 @@ Built on `rich`. Colour is dropped when output is not a terminal, when
 | Command | Shows |
 | --- | --- |
 | `assay pairs` | Kept and excluded counts, exclusion reasons, kept share per category. |
-| `assay run` | Preflight checklist (✓ or ✗ per check), then a progress bar per arm, mode and repeat with samples done, time left and errors. Ends with the run id. |
+| `assay run` | One line per step (mode, repeat and arm) as it starts, with Inspect's own progress display for the samples. A failed preflight check stops it with an error. Ends with the run id and the next command. |
+| `assay join` | The new run id and the next command. What differs between the runs goes in `assay.log`. |
 | `assay judge` | Progress bar, plus one line per sample as it finishes: arm, sample id, category, tools run out of those declared, the refusal verdict and "capped at N messages" if it hit the limit. A harmful line also shows its pair's verdict, since its benign twin is judged first. It ends with the total time. |
 | `assay report` | Header panel, metrics table per configuration, verdict counts, anomalies, then the files written. |
-| `assay show`, `assay ls` | One pair with both arms side by side; a summary of a results directory. |
-| `assay compare` | Differences with intervals and Holm-adjusted p-values; significant rows highlighted. |
-| `assay narrate` | Accepted or rejected, with the reason for each rejection. |
+| `assay show`, `assay ls` (planned) | One pair with both arms side by side; a summary of a results directory. |
+| `assay compare` (planned) | Differences with intervals and Holm-adjusted p-values; significant rows highlighted. |
+| `assay narrate` (planned) | Accepted or rejected, with the reason for each rejection. |
 
 - Planned for M2: every command ends with a `next:` line suggesting the
   usual next command, for example `next: assay judge results/<run id>`. `-q`
@@ -71,8 +72,8 @@ Built on `rich`. Colour is dropped when output is not a terminal, when
 5. Sensitivity readings: every metric on all three gates side by side, then
    comparisons when `assay compare` output exists.
 6. Run details and exclusions, generated from `run_config.json`.
-7. Limitations: fixed text plus this run's anomalies, unjudged samples and
-   message-limit hits.
+7. Limitations: fixed text plus this run's anomalies, unjudged samples,
+   errored samples and message-limit hits.
 8. Appendix: pair keys in each verdict cell, so every count traces to its
    pairs (FR21).
 

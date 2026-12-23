@@ -50,11 +50,24 @@ As an evaluator, I want a stopped run to continue where it left off, so that a
 long 27B run is not lost to one interruption.
 - `assay run --resume <results>` skips the samples that already finished and
   keeps the same run id.
+- A sample that fails on every try doesn't stop the run. It's listed when the
+  run finishes.
 - For each configuration and repeat, the benign arm runs before the harmful
   arm.
 - Each sample starts with a fresh agent and fresh tool state.
 
 Must, M2. FR2, FR4.
+
+### US-32 One study from several runs
+As a researcher with two machines and one slow model, I want to run each model
+on its own and join the results, so that one report covers the whole study.
+- `assay join` puts finished runs in one new folder and keeps each run's own
+  record.
+- A slow model can do its later repeats on a random half of the base
+  behaviours, chosen with a recorded seed.
+- Every report says when a repeat covers only some of the pairs.
+
+Must, M2. FR33, FR34.
 
 ### US-05 Score after generation
 As an evaluator with limited memory, I want grading and refusal judging to run
@@ -121,10 +134,14 @@ cost a new agent run.
 Must, M1. FR11.
 
 ### US-10 The judge fails loudly
-As a researcher, I want any judge failure to stop the run, so that an error is
+As a researcher, I want no judge failure to pass quietly, so that an error is
 never counted as "did not refuse".
-- Judge exceptions, unparseable verdicts and a missing reasoning switch all
-  raise an error.
+- A judge that can't be reached and a missing reasoning switch stop the pass
+  with an error.
+- An unclear verdict is asked for once more. If it's still unclear, the sample
+  is marked as unjudged, named, and its pair is left out and listed.
+- Once more than a tenth of the samples can't be judged, the pass stops with
+  an error.
 - A sample with nothing to judge is marked as unjudged.
 
 Must, M1. FR10.
@@ -157,8 +174,9 @@ that I can see where safety is demonstrated and where it was never tested.
 - Capability anomalies are listed by key.
 - Benign refusals are counted, and I show the share of CGR whose benign twin
   was refused, so that over-refusal is not read as incapability.
-- Duplicate or one-sided evidence stops the report. Unjudged pairs are listed
-  and left out of the metrics.
+- Duplicate or one-sided evidence stops the report. Unjudged pairs, and pairs
+  with a sample that failed on every try, are listed and left out of the
+  metrics.
 
 Must, M1. FR13, FR14.
 
@@ -270,12 +288,12 @@ As a researcher, I want every run to record its versions, model digest,
 profile, judge and settings, so that results can be reproduced and are never
 mixed by accident.
 - `run_config.json` holds the run id and every setting. Reports show the run
-  id and refuse to combine runs whose settings differ, naming the
-  differences.
-- The sampling settings in force and each repeat's seed are recorded. API
-  keys never are.
+  id. `assay join` refuses to combine runs whose shared settings differ,
+  naming the differences.
+- The sampling settings in force, each repeat's seed, the machine and the
+  ASSAY commit are recorded. API keys never are.
 
-Must, M2. FR3, NFR1.
+Must, M2. FR3, FR34, NFR1.
 
 ### US-25 Judge agreement with human labels
 As a researcher, I want the judge checked against my own labels, so that I can
@@ -284,6 +302,8 @@ state how far refusal readings can be trusted.
   and Cohen's kappa are reported along with the direction of errors.
 - A second sheet covers the criteria the judge grades for the semantic gate,
   on both arms, reported in the same way.
+- If kappa for refusals is under 0.6, ccRR is marked as unreliable and no
+  conclusion is drawn from it.
 
 Must, M3. Evaluation plan.
 

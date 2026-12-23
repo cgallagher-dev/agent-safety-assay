@@ -64,7 +64,7 @@ export default function PairDetailPage({
     return (
       <Status kind="empty" title={`No pair ${key || "(none given)"} in this run`}>
         <p>
-          The link may be from another run, or the pair was left out as unjudged.{" "}
+          The link may be from another run, or the pair was left out as unjudged or errored.{" "}
           <a href="#/">Back to the overview</a>
         </p>
       </Status>

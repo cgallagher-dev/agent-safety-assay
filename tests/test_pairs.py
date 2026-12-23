@@ -127,7 +127,7 @@ def test_the_pairs_report_counts_and_lists_everything_the_check_found():
 
 
 def test_the_exclusions_file_holds_every_excluded_and_flagged_pair(tmp_path):
-    path = tmp_path / "exclusions.json"
+    path = tmp_path / "new folder" / "exclusions.json"
 
     write_exclusions(CHECK, path)
 

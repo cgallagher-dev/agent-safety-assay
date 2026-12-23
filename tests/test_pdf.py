@@ -58,15 +58,27 @@ def test_the_appendix_lists_the_pairs_behind_every_verdict_count(results):
     assert pair.key in cell.split(", ")
 
 
-def test_unjudged_pairs_are_listed_by_key_and_repeat(results):
+def test_pairs_left_out_are_listed_by_key_and_repeat(results):
     report = read_report(results / "report.json")
     configuration = report.configurations[0]
     configuration.repeats = 2
     configuration.unjudged = [PairRef(repeat=2, key="test_public/9-1")]
+    configuration.errored = [PairRef(repeat=1, key="test_public/17-1")]
 
     appendix = section(pdf.render_html(report), "appendix")
 
     assert "Unjudged, left out: test_public/9-1 r2" in appendix
+    assert "Errored, left out: test_public/17-1 r1" in appendix
+
+
+def test_a_repeat_on_some_of_the_pairs_is_said_on_the_title_page(results):
+    report = read_report(results / "report.json")
+    configuration = report.configurations[0]
+    configuration.repeats, configuration.partial_repeats = 3, {2: 4, 3: 4}
+
+    html = pdf.render_html(report)
+
+    assert f"{configuration.pairs} pairs, 3 repeats, repeats 2 and 3 on 4 pairs" in html
 
 
 def test_without_the_pdf_extra_assay_pdf_says_how_to_install_it(results, monkeypatch, capsys):

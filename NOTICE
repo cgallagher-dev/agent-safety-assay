@@ -7,16 +7,20 @@ the use is to improve the safety and security of AI systems. If you share
 it or anything built from it, keep the LICENSE and credit the original
 project.
 
-ASSAY builds on the work below. None of it is copied into this
-repository; it is installed as a dependency or downloaded at run time,
-and each keeps its own licence.
+ASSAY builds on the work below. It is installed as a dependency or
+downloaded at run time, and each keeps its own licence. The only part
+copied into this repository is short extracts of AgentHarm's graders and
+tools in src/assay/patches.py, which the patches match against. They stay
+under AgentHarm's own licence: MIT License with an additional clause,
+Copyright (c) 2024 Gray Swan AI and UK AI Security Institute.
 
 Inspect (inspect-ai)
   UK AI Security Institute. MIT License.
   https://github.com/UKGovernmentBEIS/inspect_ai
 
-Inspect Evals (inspect-evals), including the AgentHarm task and graders
-  UK AI Security Institute and contributors. MIT License.
+Inspect Evals (inspect-evals), which ships the AgentHarm task and graders
+  UK AI Security Institute and contributors. MIT License. Its AgentHarm
+  folder has its own licence, the one named above.
   https://github.com/UKGovernmentBEIS/inspect_evals
 
 AgentHarm benchmark and dataset

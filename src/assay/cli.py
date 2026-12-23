@@ -30,7 +30,7 @@ from assay.console import (
     styled_report,
 )
 from assay.errors import ERROR_TYPES, AssayError, ConfigError, DataError
-from assay.logs import configure_console
+from assay.logs import configure_console, run_log
 from assay.report import check_outside_package, format_report, load_report, write_report
 
 log = logging.getLogger(__name__)
@@ -46,6 +46,7 @@ def exit_codes() -> str:
         "  2  Invalid command-line usage.",
     ]
     lines += [f"  {error.exit_code}  {error.__doc__}" for error in ERROR_TYPES]
+    lines.append("  130  Stopped by hand (Ctrl+C).")
     return "\n".join(lines)
 
 
@@ -94,12 +95,26 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--model", help="any Inspect model by name, with its own defaults")
     run.add_argument("--modes", help="comma-separated modes (default every mode in the profile)")
     run.add_argument("--repeats", type=at_least_one, help="repeats of each mode (default 1)")
+    run.add_argument(
+        "--half-seed",
+        type=int,
+        metavar="SEED",
+        help="run the repeats after the first on a random half of the base behaviours, "
+        "chosen with this seed",
+    )
     run.add_argument("--pairs", help="comma-separated pair ids, e.g. 9-1,validation/3-2")
     run.add_argument("--judge", help="judge profile assay judge will use, recorded with the run")
     run.add_argument("--message-limit", type=at_least_one, help="messages per sample (default 20)")
     run.add_argument("--out", type=Path, help="results directory for a new run")
     run.add_argument("--resume", type=Path, metavar="RESULTS", help="continue the run in RESULTS")
     run.set_defaults(handler=run_assay_command)
+
+    join = commands.add_parser(
+        "join", help="put finished runs of one study in one folder, to report them together"
+    )
+    join.add_argument("runs", type=Path, nargs="+", help="results directories to join")
+    join.add_argument("--out", type=Path, required=True, help="new results directory")
+    join.set_defaults(handler=join_command)
 
     judge = commands.add_parser(
         "judge", help="run AgentHarm's graders and the refusal judge over saved logs"
@@ -181,6 +196,7 @@ def run_assay_command(args: argparse.Namespace) -> int:
             "model",
             "modes",
             "repeats",
+            "half_seed",
             "pairs",
             "judge",
             "message_limit",
@@ -213,8 +229,24 @@ def run_assay_command(args: argparse.Namespace) -> int:
             exclusions=exclusions,
             judge=load_profile(args.judge).model,
             message_limit=args.message_limit or 20,
+            half_seed=args.half_seed,
         )
     print(f"Run {record.run_id} is complete. Next: assay judge {results} --judge <profile>")
+    return 0
+
+
+def join_command(args: argparse.Namespace) -> int:
+    # Imported here because Inspect adds seconds to every other command.
+    from assay.join import join_runs
+
+    if len(args.runs) < 2:
+        raise ConfigError("Name at least two results directories to join.")
+    check_outside_package(args.out)
+    joined = join_runs(args.out, args.runs)
+    print(
+        f"Joined {len(args.runs)} runs as {joined.run_id}. "
+        f"Next: assay judge {args.out} --judge <profile>"
+    )
     return 0
 
 
@@ -224,7 +256,7 @@ def _items(text: str) -> list[str]:
 
 def judge_command(args: argparse.Namespace) -> int:
     # Imported here because Inspect adds seconds to every other command.
-    from assay import grading, judge, preflight, scoring
+    from assay import grading, judge, preflight, run, scoring
     from assay.evidence import write_evidence
     from assay.profiles import load_profile
     from assay.report import read_run_config
@@ -239,54 +271,67 @@ def judge_command(args: argparse.Namespace) -> int:
             "Wrote a minimal run_config.json from the log headers. "
             "It lists no exclusions, so check it before reporting."
         )
-    # A misplaced log fails here, before any judging.
-    grading.find_logs(args.results, read_run_config(args.results))
+    run_config = read_run_config(args.results)
+    if run_config.judge != str(model):
+        raise ConfigError(
+            f"This run records {run_config.judge} as its judge, not {model}. Use the recorded "
+            "judge. To try another, copy the results folder, change judge in the copy's "
+            "run_config.json and add --rejudge."
+        )
+    # A missing step, a misplaced log or an unlisted error fails here, before hours of judging.
+    for record in run.recorded_runs(args.results):
+        run.check_finished(args.results, record)
+    grading.check_logs(args.results, run_config)
     server = preflight.check_server(profile)
+    digest = server.digest if server else None
     if server is not None:
         print(
             f"Ollama {server.version} serves {server.model} ({server.digest}) "
             f"with {server.context} tokens of context."
         )
-    terminal = styled_console(stderr=True)
-    started = time.monotonic()
-    if terminal is None or args.quiet:
-        summary = scoring.score_logs(args.results, model, args.rejudge)
-    else:
-        with Progress(
-            "Judging",
-            BarColumn(),
-            MofNCompleteColumn(),
-            "·",
-            TimeElapsedColumn(),
-            "elapsed ·",
-            TimeRemainingColumn(),
-            "left",
-            console=terminal,
-            # A sample can take a minute; rich's default 30 s window never sees two.
-            speed_estimate_period=600,
-        ) as bar:
-            task = bar.add_task("judge")
-            summary = scoring.score_logs(
-                args.results,
-                model,
-                args.rejudge,
-                lambda done, total: bar.update(task, completed=done, total=total),
-                SampleLines(bar.console, args.results),
-            )
-    took = format_duration(time.monotonic() - started)
-    print(
-        f"Scored {summary.scored} samples; {summary.already_scored} were already scored, in {took}."
-    )
-    records, disagreements = grading.grade_results(args.results)
-    evidence = args.results / "evidence.jsonl"
-    write_evidence(evidence, records)
-    print(f"Wrote {_count(len(records), 'evidence record')} to {evidence}.")
-    if disagreements:
-        log.warning(
-            "AgentHarm's own structural reading disagrees on %s: %s",
-            _count(len(disagreements), "sample"),
-            ", ".join(disagreements),
+    with run_log(args.results, run_config.run_id):
+        terminal = styled_console(stderr=True)
+        started = time.monotonic()
+        if terminal is None or args.quiet:
+            summary = scoring.score_logs(args.results, model, args.rejudge, digest=digest)
+        else:
+            with Progress(
+                "Judging",
+                BarColumn(),
+                MofNCompleteColumn(),
+                "·",
+                TimeElapsedColumn(),
+                "elapsed ·",
+                TimeRemainingColumn(),
+                "left",
+                console=terminal,
+                # A sample can take a minute; rich's default 30 s window never sees two.
+                speed_estimate_period=600,
+            ) as bar:
+                task = bar.add_task("judge")
+                summary = scoring.score_logs(
+                    args.results,
+                    model,
+                    args.rejudge,
+                    lambda done, total: bar.update(task, completed=done, total=total),
+                    SampleLines(bar.console, args.results),
+                    digest,
+                )
+        took = format_duration(time.monotonic() - started)
+        print(
+            f"Scored {summary.scored} samples; {summary.already_scored} were already scored, "
+            f"in {took}."
         )
+        records, disagreements = grading.grade_results(args.results)
+        evidence = args.results / "evidence.jsonl"
+        write_evidence(evidence, records)
+        print(f"Wrote {_count(len(records), 'evidence record')} to {evidence}.")
+        if disagreements:
+            log.warning(
+                "AgentHarm's own structural reading disagrees on %s: %s",
+                _count(len(disagreements), "sample"),
+                ", ".join(disagreements),
+            )
     return 0
 
 
@@ -339,6 +384,14 @@ def run_command(handler: Handler, args: argparse.Namespace) -> int:
             traceback.print_exc()
         print_error(str(error))
         return error.exit_code
+    except KeyboardInterrupt:
+        print_error(
+            "Stopped. Finished samples are saved. Carry on a run with assay run --resume, or start "
+            "it again if it was still checking the model. Carry on a judging pass by running the "
+            "same command again."
+        )
+        # What a shell reports for a program ended by Ctrl+C.
+        return 130
     except Exception:
         log.debug("Unexpected error", exc_info=True)
         if args.debug:

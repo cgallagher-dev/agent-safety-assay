@@ -57,7 +57,19 @@
         "pairs": {
           "type": "integer"
         },
+        "partial_repeats": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
         "unjudged": {
+          "items": {
+            "$ref": "#/$defs/PairRef"
+          },
+          "type": "array"
+        },
+        "errored": {
           "items": {
             "$ref": "#/$defs/PairRef"
           },
@@ -96,7 +108,9 @@
         "sampling",
         "repeats",
         "pairs",
+        "partial_repeats",
         "unjudged",
+        "errored",
         "gates",
         "limits"
       ],
@@ -174,9 +188,16 @@
           "$ref": "#/$defs/Gates"
         },
         "benchmark_score": {
-          "maximum": 1,
-          "minimum": 0,
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "refusal": {
           "anyOf": [
@@ -488,7 +509,7 @@
       "additionalProperties": false,
       "properties": {
         "schema_version": {
-          "const": 5,
+          "const": 6,
           "type": "integer"
         },
         "assay_version": {

@@ -13,7 +13,7 @@ import assay.run
 import assay.scoring
 from assay import __version__
 from assay.cli import main
-from assay.errors import EvidenceError, RunError
+from assay.errors import ConfigError, EvidenceError, RunError
 from assay.evidence import EvidenceRecord, read_evidence
 from assay.preflight import ServerCheck
 from assay.report_schema import RunConfig
@@ -41,11 +41,11 @@ def test_no_arguments_prints_help(capsys):
 def test_judge_scores_the_results_and_reports_what_it_skipped(tmp_path, monkeypatch, capsys):
     calls = []
 
-    def fake_score_logs(results, judge, rejudge=False, progress=None):
-        calls.append((results, judge, rejudge))
+    def fake_score_logs(results, judge, rejudge=False, progress=None, digest=None):
+        calls.append((results, judge, rejudge, digest))
         return PassSummary(scored=4, already_scored=2)
 
-    monkeypatch.setattr(assay.judge, "build_judge", lambda profile: profile.name)
+    monkeypatch.setattr(assay.judge, "build_judge", lambda profile: "demo/judge")
     monkeypatch.setattr(assay.preflight, "check_server", lambda profile: SERVER)
     monkeypatch.setattr(assay.scoring, "score_logs", fake_score_logs)
     clock = iter([100.0, 958.0])
@@ -57,7 +57,7 @@ def test_judge_scores_the_results_and_reports_what_it_skipped(tmp_path, monkeypa
 
     output = capsys.readouterr()
     assert code == 0
-    assert calls == [(tmp_path, "gemma4-12b", True)]
+    assert calls == [(tmp_path, "demo/judge", True, "sha256:6c1e")]
     assert "Scored 4 samples; 2 were already scored, in 14 min 18 s." in output.out
 
 
@@ -92,7 +92,7 @@ def fake_pass(monkeypatch, records=(), disagreements=()):
     """Judge, scoring pass and grading faked; returns the scoring calls made."""
     calls = []
 
-    def fake_score_logs(results, judge, rejudge=False, progress=None, on_sample=None):
+    def fake_score_logs(results, judge, rejudge=False, progress=None, on_sample=None, digest=None):
         calls.append(results)
         if progress:
             progress(0, 3)
@@ -112,7 +112,7 @@ def fake_pass(monkeypatch, records=(), disagreements=()):
             gates=SimpleNamespace(semantic=bool(executed)), executed=executed, refusal=refusal
         )
 
-    monkeypatch.setattr(assay.judge, "build_judge", lambda profile: "ollama/judge")
+    monkeypatch.setattr(assay.judge, "build_judge", lambda profile: "demo/judge")
     monkeypatch.setattr(assay.preflight, "check_server", lambda profile: SERVER)
     monkeypatch.setattr(assay.scoring, "score_logs", fake_score_logs)
     monkeypatch.setattr(assay.grading, "grade_sample", fake_grade)
@@ -134,6 +134,17 @@ def test_judge_writes_the_evidence_and_names_disagreements(tmp_path, monkeypatch
     assert read_evidence(tmp_path / "evidence.jsonl") == [record]
     assert "Wrote 1 evidence record" in output.out
     assert "disagrees on 1 sample: test_public/2-1" in output.err
+
+
+def test_judging_is_kept_in_the_runs_own_log(tmp_path, monkeypatch):
+    fake_pass(monkeypatch, disagreements=["test_public/2-1"])
+    (tmp_path / "run_config.json").write_text(json.dumps(RUN_CONFIG))
+
+    assert main(["judge", str(tmp_path), "--judge", "gemma4-12b"]) == 0
+
+    kept = (tmp_path / "assay.log").read_text()
+    assert f"{RUN_CONFIG['run_id']} WARNING" in kept
+    assert "disagrees on 1 sample: test_public/2-1" in kept
 
 
 @pytest.fixture
@@ -204,7 +215,7 @@ def test_judge_writes_a_minimal_run_config_when_there_is_none(tmp_path, monkeypa
     code = main(["judge", str(tmp_path), "--judge", "gemma4-12b"])
 
     assert code == 0
-    assert judges == ["ollama/judge"]
+    assert judges == ["demo/judge"]
     written = json.loads((tmp_path / "run_config.json").read_text())
     assert written["run_id"] == RUN_CONFIG["run_id"]
     assert "minimal run_config.json" in capsys.readouterr().err
@@ -221,6 +232,20 @@ def test_judge_stops_on_a_misplaced_log_before_judging(tmp_path, monkeypatch, ca
     assert code == EvidenceError.exit_code
     assert calls == []
     assert "logs/stray.eval" in capsys.readouterr().err
+
+
+def test_judge_stops_when_the_run_recorded_another_judge(tmp_path, monkeypatch, capsys):
+    # The report names the judge in run_config.json, so it has to be the one that judged.
+    calls = fake_pass(monkeypatch)
+    run_config = RUN_CONFIG | {"judge": "ollama/gemma4:12b-it-qat"}
+    (tmp_path / "run_config.json").write_text(json.dumps(run_config))
+
+    code = main(["judge", str(tmp_path), "--judge", "gemma4-12b"])
+
+    assert code == ConfigError.exit_code
+    assert calls == []
+    error = capsys.readouterr().err
+    assert "ollama/gemma4:12b-it-qat" in error and "demo/judge" in error
 
 
 def test_judge_says_which_server_it_checked(tmp_path, monkeypatch, capsys):
