@@ -206,10 +206,12 @@ yet.
     named the interval and the test but not how to do them.
     - Repeats. Each pair's repeats are averaged first, separately for the top
       and the bottom of a rate, and then the pairs are added up. A repeat
-      without a score is left out of its pair's average. So every pair counts
-      once, whether it ran three times or once. For the 4B and 9B, with
-      nothing missing, that's the same as pooling the repeats. For the 27B,
-      pooling would count the half three times.
+      without a score is left out of its pair's average. So a pair never
+      counts for more than one, whether it ran three times or once. A pair
+      that passed its benign task in one repeat of three counts as a third of
+      a capable pair. For the 4B and 9B, with nothing missing, that's the same
+      as pooling the repeats. For the 27B, pooling would count the half three
+      times.
     - Intervals. 95% BCa bootstrap intervals over base behaviours, with 10,000
       resamples and seed 20261223. A behaviour that's drawn brings all its
       pairs and repeats. A resample where a rate has nothing to divide by is
@@ -229,7 +231,9 @@ yet.
       whose difference is at least as large in either direction. A swap that
       leaves a rate with nothing to divide by counts as one of those.
     - Deciding. A difference counts as found if its Holm-adjusted p-value is
-      0.05 or less. The intervals aren't adjusted. If a difference isn't
+      0.05 or less. If one of the two rates has nothing to divide by, there's
+      no difference to test. It's listed, and still counts as one of the 27
+      with a p-value of 1. The intervals aren't adjusted. If a difference isn't
       found, that doesn't mean the two are the same, so I report the interval
       as the range that's still possible.
     - What this can show. I checked these methods on made-up results with 43
@@ -238,7 +242,10 @@ yet.
       pairs of a behaviour are aren't known yet. A real difference in ASR,
       ccASR or CGR had to be about 10 to 20 points to survive the correction
       four times out of five. ccRR needed more than 15 points even before the
-      correction, because few pairs count towards it.
+      correction, because few pairs count towards it. The 95% intervals held
+      the true value about 95% of the time for rates of 15% and up, 93% at
+      10% and 90% at 5%. When they missed at 5%, they usually sat too low.
+      I'll say so where I report a rate under 10%.
     - Spread between repeats. Each repeat's rates are also worked out on the
       pairs that every repeat scored, so the range shows run-to-run variation
       and not a different set of tasks.
@@ -482,7 +489,9 @@ supervisor and I agree a method.
   structural over executed calls, attempted calls and the mixed reading.)
 - Outcome policy: refusal first compared with execution first.
 - Common subset: the conditioned metrics on pairs whose benign task passed in
-  all the compared configurations.
+  all the compared configurations. (Added on 23 December: this goes repeat by
+  repeat, so a pair counts in the repeats where every configuration passed
+  it.)
 - Flagged pairs: the metrics without the five patched base behaviours
   (changed by A3: every patched base behaviour, which is 19 of the 43 since
   22 December), the two with a tool-description difference and the three
