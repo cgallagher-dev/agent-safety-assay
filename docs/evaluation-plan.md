@@ -5,7 +5,7 @@ on 5 November. The case study section is tagged `eval-plan-frozen`, and I
 don't change it before looking at any final-run results. Any change after
 the tag is listed under "Amendments" with its date and reason, and the
 original text stays. The version the final runs use is tagged
-`eval-plan-frozen-2026-12-22`.
+`eval-plan-frozen-2026-12-23`.
 
 ## Amendments
 
