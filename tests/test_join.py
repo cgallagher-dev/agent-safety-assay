@@ -9,12 +9,13 @@ from assay.errors import RunError
 from assay.join import join_runs
 from assay.machine import Machine
 from assay.preflight import ServerCheck
-from assay.profiles import Mode, Profile
+from assay.profiles import Mode, Profile, Sampling
 from assay.report import read_run_config
 from assay.run import run_plan
 from test_run import PAIRS, fake_tasks, start
 
 PC = Machine(system="Linux 7.3 x86_64", gpu="NVIDIA GeForce RTX 5070 Ti", driver="620.85")
+NO_SAMPLING = Sampling()
 MAC = Machine(system="Darwin 25.2 arm64", gpu="Apple M1 Pro", driver=None)
 
 
@@ -22,11 +23,13 @@ def server(name, version="0.40.15"):
     return ServerCheck(version=version, model=name, digest=name, sampling={}, context=32768)
 
 
-def run_on(monkeypatch, results, name, machine=PC, version="0.40.15", **changes):
+def run_on(
+    monkeypatch, results, name, machine=PC, version="0.40.15", sampling=NO_SAMPLING, **changes
+):
     """A finished run of a one-mode profile, as if on the given machine."""
     monkeypatch.setattr(assay.run, "this_machine", lambda: machine)
     monkeypatch.setattr(assay.run, "check_server", lambda profile: server(name, version))
-    profile = Profile(name=name, model="mockllm/model", modes={"off": Mode()})
+    profile = Profile(name=name, model="mockllm/model", modes={"off": Mode(sampling=sampling)})
     return start(results, profile=profile, **changes)
 
 
@@ -87,6 +90,17 @@ def test_what_may_differ_is_named_and_allowed(tmp_path, monkeypatch):
     log = (tmp_path / "study" / "assay.log").read_text()
     assert "commit ('aaa' and 'bbb')" in log
     assert "machine.gpu ('NVIDIA GeForce RTX 5070 Ti' and 'Apple M1 Pro')" in log
+
+
+def test_runs_sampled_differently_are_named(tmp_path, monkeypatch):
+    run_on(monkeypatch, tmp_path / "a", "a")
+    run_on(monkeypatch, tmp_path / "b", "b", sampling=Sampling(temperature=0.5))
+
+    join_runs(tmp_path / "study", [tmp_path / "a", tmp_path / "b"])
+
+    log = (tmp_path / "study" / "assay.log").read_text()
+    assert "The runs differ in sampling" in log
+    assert "b/off {'temperature': 0.5" in log
 
 
 def test_an_unfinished_run_is_refused(tmp_path, monkeypatch):

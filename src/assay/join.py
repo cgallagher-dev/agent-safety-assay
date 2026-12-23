@@ -85,6 +85,11 @@ def _check_one_study(records: list[RunRecord]) -> list[str]:
         ):
             told = f"{name} ({_both(*values)})"
             (allowed if name.startswith(MAY_DIFFER) else refused).append(told)
+    sampling = [
+        (name, mode.sampling) for record in records for name, mode in record.configurations.items()
+    ]
+    if any(settings != sampling[0][1] for _, settings in sampling):
+        allowed.append(f"sampling ({', '.join(f'{name} {used}' for name, used in sampling)})")
     if refused:
         raise RunError(
             f"These runs aren't from one study. They differ in {'; '.join(refused)}. Run them "

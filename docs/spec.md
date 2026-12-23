@@ -282,7 +282,8 @@ the other readings aren't).
   share, or runs that differ in judge, message limit, pairs, exclusions,
   versions, or the server's version or context length, and names every
   difference. A different machine, commit or set of repeats (a half drawn
-  with `--half-seed` included) is logged and allowed. (US-24, US-32)
+  with `--half-seed` included) is logged and allowed, and so are
+  configurations sampled differently. (US-24, US-32)
 - **FR31** `assay task <id>` shows one matched pair from the pinned dataset:
   its category, the expected tool calls in order, the grader's order rule and
   the benign prompt. The harmful prompt is printed only with
