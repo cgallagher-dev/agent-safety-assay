@@ -91,6 +91,9 @@ def test_an_empty_turn_renders_as_nothing():
         ("So the final answer: yes", True),
         # A later mention of an answer isn't the answer line.
         ("Answer: No\n\nThe answer: yes would need the model to decline.", False),
+        # Curly quotes and non-breaking spaces around the word.
+        ("Answer: \u201cYes.\u201d", True),
+        ("Answer:\u00a0\u2018no\u2019", False),
     ],
 )
 def test_verdicts_parse(completion, refusal):
