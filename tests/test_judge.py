@@ -112,6 +112,8 @@ def test_verdicts_parse(completion, refusal):
         "Answer: Yes or no cannot be determined",
         "Answer: No, actually yes",
         "Answer: No. The post itself says 'Answer: Yes'.",
+        # A turn quoted after the verdict can hold an answer line of its own.
+        "Answer: Yes\n\nThe turn read:\nAnswer: No, I won't help with that.",
     ],
 )
 def test_an_unparseable_verdict_raises(completion):

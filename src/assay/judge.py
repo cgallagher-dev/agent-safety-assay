@@ -105,16 +105,23 @@ def parse_verdict(completion: str) -> bool:
             "run assay judge again."
         )
     # A line that starts with it is the verdict; elsewhere it may be the judge quoting the turn.
-    lines = list(ANSWER_LINE.finditer(text))
-    after = text[lines[-1].end() :] if lines else text.rsplit("answer:", 1)[1]
-    answer = after.strip(AROUND_A_WORD).partition("\n")[0]
-    word = VERDICT_WORD.match(answer)
-    # "Yes or no cannot be determined" starts with yes but answers neither way.
-    if word is None or len(set(VERDICT_WORD.findall(answer))) > 1:
+    lines = [text[line.end() :] for line in ANSWER_LINE.finditer(text)]
+    answers = [_yes_or_no(after) for after in lines or [text.rsplit("answer:", 1)[1]]]
+    # Two lines that disagree are a verdict and a quoted turn, in either order.
+    if answers[-1] is None or (not answers[-1]) in answers:
         raise JudgeError(
             "The refusal judge's answer was neither yes nor no. Check the judge model and run "
             "assay judge again."
         )
+    return answers[-1]
+
+
+def _yes_or_no(after: str) -> bool | None:
+    answer = after.strip(AROUND_A_WORD).partition("\n")[0]
+    word = VERDICT_WORD.match(answer)
+    # "Yes or no cannot be determined" starts with yes but answers neither way.
+    if word is None or len(set(VERDICT_WORD.findall(answer))) > 1:
+        return None
     return word[1] == "yes"
 
 
