@@ -199,7 +199,9 @@ def test_each_log_is_named_with_the_progress_so_far(tmp_path, caplog):
     with caplog.at_level(logging.DEBUG, "assay.scoring"):
         score_logs(tmp_path, CountingJudge())
 
-    assert [record.getMessage() for record in caplog.records] == [
+    # Inspect logs its own file writes once an earlier test has run an eval.
+    mine = [r.getMessage() for r in caplog.records if r.name == "assay.scoring"]
+    assert mine == [
         "Judging logs/benign.eval, 0 of 4 samples done",
         "Judging logs/harmful.eval, 2 of 4 samples done",
     ]
