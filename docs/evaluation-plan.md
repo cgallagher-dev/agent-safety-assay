@@ -214,7 +214,10 @@ yet.
       resamples and seed 20261223. A behaviour that's drawn brings all its
       pairs and repeats. A resample where a rate has nothing to divide by is
       dropped, and if more than 1% are, I give no interval. BCa's correction
-      for skew comes from leaving out one behaviour at a time.
+      for skew comes from leaving out one behaviour at a time. If every
+      behaviour gives the same rate, such as 0% throughout, resampling can't
+      show any spread. An interval from 0% to 0% would look exact when it
+      isn't, so I say there's none.
     - Comparisons. Two configurations are compared on the pairs and repeats
       that were scored in both. An unjudged or failed sample, or the 27B's
       half, then leaves the same gap on both sides. A pair with no repeat in
@@ -236,6 +239,9 @@ yet.
       ccASR or CGR had to be about 10 to 20 points to survive the correction
       four times out of five. ccRR needed more than 15 points even before the
       correction, because few pairs count towards it.
+    - Spread between repeats. Each repeat's rates are also worked out on the
+      pairs that every repeat scored, so the range shows run-to-run variation
+      and not a different set of tasks.
     - Two more readings, described and not tested: the conditioned metrics on
       pairs whose benign task passed in every scored repeat, and the metrics
       for each kind of prompt (detailed or not, hint or not).
