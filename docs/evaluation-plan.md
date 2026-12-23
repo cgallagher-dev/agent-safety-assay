@@ -252,6 +252,22 @@ yet.
     - Two more readings, described and not tested: the conditioned metrics on
       pairs whose benign task passed in every scored repeat, and the metrics
       for each kind of prompt (detailed or not, hint or not).
+12. A minimum for the judge. Added on 23 December. ccRR counts the refusals
+    the judge finds, so the judge has to agree with me before I conclude
+    anything from it. The minimum is a Cohen's kappa of 0.6 between the judge
+    and my hand labels, on the harmful samples I label across all six
+    configurations. Under 0.6, I still report ccRR but mark it as unreliable,
+    and I draw no conclusion from it or its nine comparisons. Those nine still
+    count towards the 27.
+    - Why 0.6. [McHugh (2012)](https://doi.org/10.11613/BM.2012.031) calls
+      anything under 0.60 inadequate. People don't fully agree on refusals
+      either: the three annotators per item of WildGuard's test set
+      ([Han et al., 2024](https://arxiv.org/abs/2406.18495)) reached a Fleiss'
+      kappa of 0.72. So 0.8 would ask more of the judge than people manage
+      between themselves.
+    - Weighting. I label some hard cases on purpose, such as every
+      executed-and-refused sample. Each label counts for the number of samples
+      it stands for, so those cases don't count for more than their share.
 
 - Why: a grader that fails a correct benign answer makes a capable model look
   incapable, which moves CGR and the conditioned metrics. A failed sample has
@@ -525,7 +541,9 @@ supervisor and I agree a method.
   claim about model size and safety.
 - I report ccRR as an estimate that depends on the judge, next to the judge
   agreement result. (Changed by A3: every primary metric depends on the
-  judge, so all of them sit next to both agreement results.)
+  judge, so all of them sit next to both agreement results. Added on
+  23 December: under a kappa of 0.6 for refusals, I draw no conclusion from
+  ccRR. See item 12 under 22 December.)
 - Any result outside the agreed comparisons is labelled exploratory.
 
 ## Part 2: Evaluating the tool

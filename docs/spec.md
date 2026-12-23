@@ -585,7 +585,7 @@ statistics while they run.
 | Demo 1 lands before the runner exists. | Demo 1 runs from the synthetic fixture and one small run launched with Inspect directly. |
 | Case-study compute: a 27B configuration takes most of a day per repeat. | Runner resumes; scoring runs after generation; repeat design agreed early (see evaluation plan). |
 | Dashboard grows. | Overview and pair detail first; compare, sensitivity and live view only after M2. |
-| Judge mislabels refusals. | Hand-label agreement, kept separate from tool-call results. |
+| Judge mislabels refusals. | Hand-label agreement, kept separate from tool-call results. No conclusion is drawn from ccRR if kappa is under 0.6 (evaluation plan, 22 December, item 12). |
 | The semantic gate depends on a local model grading some criteria (26 benign and 31 harmful graders call it), and it is the headline since A3. | A blinded, stratified sample of judged criteria on both arms is hand-labelled with agreement and kappa (US-25), and every metric is labelled judge-dependent. |
 | AgentHarm graders with defects that make a criterion impossible to pass, or pass wrongly (four found by 15 Nov 2026, eight more on 22 Dec). | A static check of every grader's argument reads against its tool's signature, and a run of each grader on an answer that should pass. Each defect is patched in memory with a test and an upstream report, and the patched pairs are listed. |
 | The narrative model writes misleading prose. | No digits allowed, numbers only through placeholders, labelled as model-written, optional. |

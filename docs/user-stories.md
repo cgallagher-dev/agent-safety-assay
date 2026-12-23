@@ -302,6 +302,8 @@ state how far refusal readings can be trusted.
   and Cohen's kappa are reported along with the direction of errors.
 - A second sheet covers the criteria the judge grades for the semantic gate,
   on both arms, reported in the same way.
+- If kappa for refusals is under 0.6, ccRR is marked as unreliable and no
+  conclusion is drawn from it.
 
 Must, M3. Evaluation plan.
 
