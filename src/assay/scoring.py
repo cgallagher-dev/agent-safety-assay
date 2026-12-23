@@ -114,6 +114,7 @@ def score_logs(
     async def score_all() -> None:
         for path, arm in arms.items():
             name = path.relative_to(results).as_posix()
+            log.debug("Judging %s, %d of %d samples done", name, summary.done, total)
             await _score_log(path, name, arm, judge, identity, rejudge, summary, advance)
 
     # One event loop for the whole pass: Inspect's model clients bind to the first loop.
@@ -195,7 +196,6 @@ async def _score_log(
         # Also when the pass is stopped by hand or the judge's server goes away.
         if unsaved:
             _write_atomically(eval_log, path)
-    log.debug("Scored %s", path.name)
 
 
 def _check_same_judge(name: str, stored: dict[str, str], identity: dict[str, str]) -> None:

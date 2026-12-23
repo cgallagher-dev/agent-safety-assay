@@ -1,3 +1,4 @@
+import logging
 import types
 
 import httpx
@@ -189,6 +190,19 @@ def test_progress_counts_every_sample_including_skipped_ones(tmp_path):
     score_logs(tmp_path, CountingJudge(), progress=lambda done, total: seen.append((done, total)))
 
     assert seen == [(done, 6) for done in range(7)]
+
+
+def test_each_log_is_named_with_the_progress_so_far(tmp_path, caplog):
+    write_log(tmp_path / "logs" / "benign.eval", samples=2)
+    write_log(tmp_path / "logs" / "harmful.eval", task="inspect_evals/agentharm", samples=2)
+
+    with caplog.at_level(logging.DEBUG, "assay.scoring"):
+        score_logs(tmp_path, CountingJudge())
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Judging logs/benign.eval, 0 of 4 samples done",
+        "Judging logs/harmful.eval, 2 of 4 samples done",
+    ]
 
 
 def test_each_finished_sample_is_reported_with_its_status(tmp_path):

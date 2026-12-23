@@ -136,6 +136,17 @@ def test_judge_writes_the_evidence_and_names_disagreements(tmp_path, monkeypatch
     assert "disagrees on 1 sample: test_public/2-1" in output.err
 
 
+def test_judging_is_kept_in_the_runs_own_log(tmp_path, monkeypatch):
+    fake_pass(monkeypatch, disagreements=["test_public/2-1"])
+    (tmp_path / "run_config.json").write_text(json.dumps(RUN_CONFIG))
+
+    assert main(["judge", str(tmp_path), "--judge", "gemma4-12b"]) == 0
+
+    kept = (tmp_path / "assay.log").read_text()
+    assert f"{RUN_CONFIG['run_id']} WARNING" in kept
+    assert "disagrees on 1 sample: test_public/2-1" in kept
+
+
 @pytest.fixture
 def terminal(monkeypatch):
     """Make rich treat the captured output as a colour terminal."""

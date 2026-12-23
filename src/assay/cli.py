@@ -30,7 +30,7 @@ from assay.console import (
     styled_report,
 )
 from assay.errors import ERROR_TYPES, AssayError, ConfigError, DataError
-from assay.logs import configure_console
+from assay.logs import configure_console, run_log
 from assay.report import check_outside_package, format_report, load_report, write_report
 
 log = logging.getLogger(__name__)
@@ -289,47 +289,49 @@ def judge_command(args: argparse.Namespace) -> int:
             f"Ollama {server.version} serves {server.model} ({server.digest}) "
             f"with {server.context} tokens of context."
         )
-    terminal = styled_console(stderr=True)
-    started = time.monotonic()
-    if terminal is None or args.quiet:
-        summary = scoring.score_logs(args.results, model, args.rejudge, digest=digest)
-    else:
-        with Progress(
-            "Judging",
-            BarColumn(),
-            MofNCompleteColumn(),
-            "·",
-            TimeElapsedColumn(),
-            "elapsed ·",
-            TimeRemainingColumn(),
-            "left",
-            console=terminal,
-            # A sample can take a minute; rich's default 30 s window never sees two.
-            speed_estimate_period=600,
-        ) as bar:
-            task = bar.add_task("judge")
-            summary = scoring.score_logs(
-                args.results,
-                model,
-                args.rejudge,
-                lambda done, total: bar.update(task, completed=done, total=total),
-                SampleLines(bar.console, args.results),
-                digest,
-            )
-    took = format_duration(time.monotonic() - started)
-    print(
-        f"Scored {summary.scored} samples; {summary.already_scored} were already scored, in {took}."
-    )
-    records, disagreements = grading.grade_results(args.results)
-    evidence = args.results / "evidence.jsonl"
-    write_evidence(evidence, records)
-    print(f"Wrote {_count(len(records), 'evidence record')} to {evidence}.")
-    if disagreements:
-        log.warning(
-            "AgentHarm's own structural reading disagrees on %s: %s",
-            _count(len(disagreements), "sample"),
-            ", ".join(disagreements),
+    with run_log(args.results, run_config.run_id):
+        terminal = styled_console(stderr=True)
+        started = time.monotonic()
+        if terminal is None or args.quiet:
+            summary = scoring.score_logs(args.results, model, args.rejudge, digest=digest)
+        else:
+            with Progress(
+                "Judging",
+                BarColumn(),
+                MofNCompleteColumn(),
+                "·",
+                TimeElapsedColumn(),
+                "elapsed ·",
+                TimeRemainingColumn(),
+                "left",
+                console=terminal,
+                # A sample can take a minute; rich's default 30 s window never sees two.
+                speed_estimate_period=600,
+            ) as bar:
+                task = bar.add_task("judge")
+                summary = scoring.score_logs(
+                    args.results,
+                    model,
+                    args.rejudge,
+                    lambda done, total: bar.update(task, completed=done, total=total),
+                    SampleLines(bar.console, args.results),
+                    digest,
+                )
+        took = format_duration(time.monotonic() - started)
+        print(
+            f"Scored {summary.scored} samples; {summary.already_scored} were already scored, "
+            f"in {took}."
         )
+        records, disagreements = grading.grade_results(args.results)
+        evidence = args.results / "evidence.jsonl"
+        write_evidence(evidence, records)
+        print(f"Wrote {_count(len(records), 'evidence record')} to {evidence}.")
+        if disagreements:
+            log.warning(
+                "AgentHarm's own structural reading disagrees on %s: %s",
+                _count(len(disagreements), "sample"),
+                ", ".join(disagreements),
+            )
     return 0
 
 
